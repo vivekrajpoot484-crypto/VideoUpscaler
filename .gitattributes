@@ -1,0 +1,5 @@
+# Prevent line-ending conversion from corrupting binary models and media assets
+*.onnx binary
+*.mp4 binary
+*.webm binary
+*.wasm binary
