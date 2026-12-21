@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Interpolator Unit Tests</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.45; padding: 16px; background: #0b0c10; color: #c9d1d9; }
+  h1 { font-size: 16px; border-bottom: 1px solid #30363d; padding-bottom: 8px; }
+  .pass { color: #3fb950; } .fail { color: #f85149; } .skip { color: #d2a8ff; }
+  #log { white-space: pre-wrap; max-height: 75vh; overflow: auto; border: 1px solid #30363d; padding: 10px; border-radius: 6px; background: #050607; }
+  #summary { margin-top: 10px; font-weight: bold; }
+</style>
+<div><h1>Interpolator Unit Tests (web/src/interpolator.js)</h1><div id="log"></div><div id="summary"></div></div>
+<script type="module">
+import { createInterpolator } from '/src/interpolator.js';
+
+const logEl = document.getElementById('log');
+const summaryEl = document.getElementById('summary');
+const results = [];
+
+function line(cls, text) {
+  const div = document.createElement('div');
+  div.className = cls;
+  div.textContent = text;
+  logEl.appendChild(div);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function result(name, status, detail = '') {
+  results.push({ name, status, detail });
+  const mark = status === 'PASS' ? '\u2713' : status === 'FAIL' ? '\u2717' : '\u25cb';
+  line(status.toLowerCase(), `${mark} ${name}${detail ? ' — ' + detail : ''}`);
+  console.log(`RESULT: ${status} ${name} ${detail}`);
+}
+function ok(cond, name, detail = '') {
+  result(name, cond ? 'PASS' : 'FAIL', detail);
+}
+
+function rgbaFrame(w, h, r, g, b) {
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < rgba.length; i += 4) { rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; rgba[i + 3] = 255; }
+  return rgba;
+}
+function sameRgba(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+(async () => {
+  try {
+    const w = 8, h = 4;
+    let engineCalls = [];
+    const fakeRife = {
+      getState: () => ({ session: {} }),
+      run: async ({ rgba0, rgba1, width, height, timestep, signal }) => {
+        engineCalls.push({ timestep, width, height, signalAborted: Boolean(signal?.aborted) });
+        if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+        const out = new Uint8ClampedArray(rgba0.length);
+        for (let i = 0; i < rgba0.length; i += 4) {
+          out[i] = Math.round((rgba0[i] + rgba1[i]) / 2);
+          out[i + 1] = Math.round((rgba0[i + 1] + rgba1[i + 1]) / 2);
+          out[i + 2] = Math.round((rgba0[i + 2] + rgba1[i + 2]) / 2);
+          out[i + 3] = 255;
+        }
+        return { rgba: out, width, height, timestep, inferMs: 1, runCount: 1, outDims: [1, 3, height, width] };
+      },
+    };
+
+    function interp({ sceneCutSensitivity = 0.30, maxInterpolationGapUs = 2_000_000, minFrameGapUs = 2 } = {}) {
+      engineCalls = [];
+      return createInterpolator({ rifeEngine: fakeRife, sceneCutSensitivity, maxInterpolationGapUs, minFrameGapUs, downsampleSize: 8, onLog: () => {} });
+    }
+
+    const fRed = { rgba: rgbaFrame(w, h, 255, 0, 0), width: w, height: h };
+    const fBlu = { rgba: rgbaFrame(w, h, 0, 0, 255), width: w, height: h };
+    const fRed2 = { rgba: rgbaFrame(w, h, 250, 10, 5), width: w, height: h };
+
+    // 1. single frame buffers, nothing emitted yet
+    {
+      const ip = interp();
+      const r = await ip.pushFrame({ ...fRed, timestampUs: 1000, durationUs: 4000 });
+      ok(r.frames.length === 0, 'single source frame: nothing emitted until a pair exists');
+      ok(ip.getStats().bufferedFrames === 1, 'exactly one source frame buffered');
+    }
+
+    // 2. normal pair: F0 -> F0.5 -> F1, midpoint exact
+    {
+      const ip = interp();
+      const r1 = await ip.pushFrame({ ...fRed, timestampUs: 1000, durationUs: 4000 });
+      const r2 = await ip.pushFrame({ ...fRed2, timestampUs: 3000, durationUs: 4000 });
+      ok(r1.frames.length === 0, 'first frame of pair emitted on arrival of second');
+      ok(r2.frames.length === 2, 'pair emits original + interpolated');
+      ok(r2.frames[0].kind === 'original' && r2.frames[0].timestampUs === 1000 && r2.frames[0].durationUs === 1000, 'F0 emitted at t0 with duration to midpoint');
+      ok(r2.frames[1].kind === 'interpolated' && r2.frames[1].timestampUs === 2000, 'interpolated frame at midpoint t0 + floor(gap/2) = 2000', `ts=${r2.frames[1].timestampUs}`);
+      ok(r2.frames[1].durationUs === 1000, 'interpolated frame duration to t1');
+      ok(r2.frames[0].durationUs + r2.frames[1].durationUs === 2000, 'durations sum exactly to original interval (zero drift)');
+      ok(ip.getStats().bufferedFrames === 1, 'F1 carried forward as next base frame');
+      const flush = ip.flush();
+      ok(flush.frames.length === 1 && flush.frames[0].timestampUs === 3000 && flush.frames[0].durationUs === 4000, 'flush emits final frame verbatim with original duration');
+      ok(flush.frames[0].kind === 'original', 'final frame kind original');
+    }
+
+    // 3. strictly increasing output timestamps, odd gaps (zero rounding drift)
+    {
+      const ip = interp();
+      const seq = [0, 4001, 7000, 12003, 12005];
+      let emitted = [];
+      for (const t of seq) {
+        const r = await ip.pushFrame({ ...fRed, timestampUs: t, durationUs: 4000 });
+        emitted = emitted.concat(r.frames.map((f) => f.timestampUs));
+      }
+      emitted = emitted.concat(ip.flush().frames.map((f) => f.timestampUs));
+      let inc = true;
+      for (let i = 1; i < emitted.length; i += 1) if (emitted[i] <= emitted[i - 1]) inc = false;
+      ok(inc && emitted.length === 9, 'output timestamps strictly increasing across odd intervals', `ts=${JSON.stringify(emitted)}`);
+      ok(ip.getStats().bufferedFrames === 0, 'buffers released after flush');
+    }
+
+    // 4. VFR: uneven gaps -> exact midpoint math per pair
+    {
+      const ip = interp();
+      const framesPushed = [0, 3000, 11000, 13001];
+      const emittedByPush = [];
+      for (const t of framesPushed) {
+        const r = await ip.pushFrame({ ...fRed, timestampUs: t, durationUs: 4000 });
+        emittedByPush.push(r.frames.map((f) => ({ t: f.timestampUs, k: f.kind, d: f.durationUs })));
+      }
+      emittedByPush.push(ip.flush().frames.map((f) => ({ t: f.timestampUs, k: f.kind, d: f.durationUs })));
+      const expected = [
+        [],
+        [{ t: 0, k: 'original', d: 1500 }, { t: 1500, k: 'interpolated', d: 1500 }],
+        [{ t: 3000, k: 'original', d: 4000 }, { t: 7000, k: 'interpolated', d: 4000 }],
+        [{ t: 11000, k: 'original', d: 1000 }, { t: 12000, k: 'interpolated', d: 1001 }],
+        [{ t: 13001, k: 'original', d: 4000 }],
+      ];
+      ok(JSON.stringify(emittedByPush) === JSON.stringify(expected), 'VFR exact midpoint and duration math per pair', `got=${JSON.stringify(emittedByPush)}`);
+      const ts = emittedByPush.flat().map((x) => x.t);
+      let inc = true;
+      for (let i = 1; i < ts.length; i += 1) if (ts[i] <= ts[i - 1]) inc = false;
+      ok(inc, 'VFR output timestamps strictly increasing');
+    }
+
+    // 5. duplicate source timestamps: keep first original verbatim, no duplicate output timestamp
+    {
+      const ip = interp();
+      const inFirst = rgbaFrame(w, h, 255, 0, 0);
+      await ip.pushFrame({ rgba: inFirst, width: w, height: h, timestampUs: 5000, durationUs: 0 });
+      const r = await ip.pushFrame({ ...fBlu, timestampUs: 5000, durationUs: 4000 });
+      ok(r.frames.length === 0, 'duplicate timestamp: nothing emitted');
+      ok(ip.getStats().duplicateCount === 1, 'duplicate counted');
+      const r2 = await ip.pushFrame({ ...fRed2, timestampUs: 6000, durationUs: 4000 });
+      ok(r2.frames.length === 2, 'after duplicate, next pair interpolates normally', `frames=${r2.frames.length}`);
+      ok(sameRgba(r2.frames[0].rgba, inFirst), 'duplicate keeps first original frame verbatim');
+      const ts = r2.frames.map((f) => f.timestampUs).concat(ip.flush().frames.map((f) => f.timestampUs));
+      let inc = true;
+      for (let i = 1; i < ts.length; i += 1) if (ts[i] <= ts[i - 1]) inc = false;
+      ok(inc, 'no duplicate output timestamps after duplicate source timestamps', `ts=${JSON.stringify(ts)}`);
+    }
+
+    // 6. non-monotonic timestamps: arriving frame dropped, no reordering
+    {
+      const ip = interp();
+      await ip.pushFrame({ ...fRed, timestampUs: 9000, durationUs: 4000 });
+      const r = await ip.pushFrame({ ...fBlu, timestampUs: 8000, durationUs: 4000 });
+      ok(r.frames.length === 0, 'non-monotonic arriving frame dropped');
+      ok(ip.getStats().nonMonotonicCount === 1, 'non-monotonic counted');
+      const r2 = await ip.pushFrame({ ...fRed2, timestampUs: 10000, durationUs: 4000 });
+      ok(r2.frames.length === 2, 'stream continues from held frame', `frames=${r2.frames.length}`);
+      ok(r2.frames[0].timestampUs === 9000, 'held frame keeps its timestamp 9000 (no reordering)');
+      const ts = r2.frames.map((f) => f.timestampUs).concat(ip.flush().frames.map((f) => f.timestampUs));
+      let inc = true;
+      for (let i = 1; i < ts.length; i += 1) if (ts[i] <= ts[i - 1]) inc = false;
+      ok(inc, 'output remains strictly increasing after non-monotonic input');
+    }
+
+    // 7. large gap: no interpolation across it
+    {
+      const ip = interp({ maxInterpolationGapUs: 5000 });
+      await ip.pushFrame({ ...fRed, timestampUs: 0, durationUs: 4000 });
+      const r = await ip.pushFrame({ ...fRed2, timestampUs: 20000, durationUs: 4000 });
+      ok(r.frames.length === 1, 'large gap: no synthesized frame', `frames=${r.frames.length}`);
+      ok(r.frames[0].timestampUs === 0 && r.frames[0].durationUs === 20000, 'F0 emitted at original position with duration across gap');
+      ok(engineCalls.length === 0, 'RIFE not invoked for large gap');
+      ok(ip.getStats().largeGapCount === 1, 'large gap counted');
+      const r2 = await ip.pushFrame({ ...fRed, timestampUs: 21000, durationUs: 4000 });
+      ok(r2.frames.length === 2 && r2.frames[0].timestampUs === 20000, 'next pair interpolates and carried F1 keeps position 20000');
+    }
+
+    // 8. minFrameGapUs honored
+    {
+      const ip = interp({ minFrameGapUs: 1000 });
+      await ip.pushFrame({ ...fRed, timestampUs: 0, durationUs: 500 });
+      const r = await ip.pushFrame({ ...fRed2, timestampUs: 500, durationUs: 500 });
+      ok(r.frames.length === 1 && engineCalls.length === 0 && ip.getStats().smallGapCount === 1, 'minFrameGapUs honored (gap 500 < 1000 skips RIFE)');
+    }
+
+    // 9. hard scene cut (including iso-luminant red -> blue at DEFAULT sensitivity 0.30!)
+    {
+      const ip = interp(); // default sensitivity = 0.30
+      await ip.pushFrame({ ...fRed, timestampUs: 1000, durationUs: 4000 });
+      const r = await ip.pushFrame({ ...fBlu, timestampUs: 3000, durationUs: 4000 });
+      ok(r.frames.length === 1 && r.cut === true, 'scene cut detected on red->blue at default sensitivity 0.30', `score=${r.cutScore.toFixed(3)}`);
+      ok(r.frames[0].timestampUs === 1000 && r.frames[0].durationUs === 2000, 'scene cut: F0 at exact original position 1000');
+      ok(engineCalls.length === 0, 'RIFE not invoked across hard cut');
+      ok(ip.getStats().cutCount === 1, 'scene cut counted');
+      const r2 = await ip.pushFrame({ ...fBlu, timestampUs: 5000, durationUs: 4000 });
+      ok(r2.frames[0].timestampUs === 3000, 'scene cut: carried F1 emitted at exact original timestamp 3000, never shifted');
+      const ts = [r.frames[0].timestampUs, ...r2.frames.map((f) => f.timestampUs), ...ip.flush().frames.map((f) => f.timestampUs)];
+      let inc = true;
+      for (let i = 1; i < ts.length; i += 1) if (ts[i] <= ts[i - 1]) inc = false;
+      ok(inc, 'timestamps strictly increasing across a cut', `ts=${JSON.stringify(ts)}`);
+    }
+
+    // 10. sensitivity bounds and dynamic setter
+    {
+      const ipLo = interp({ sceneCutSensitivity: 0.0 });
+      await ipLo.pushFrame({ ...fRed, timestampUs: 0, durationUs: 4000 });
+      const rLo = await ipLo.pushFrame({ ...fRed2, timestampUs: 4000, durationUs: 4000 });
+      ok(rLo.frames.length === 1 && engineCalls.length === 0, 'sensitivity 0 => every pair is a cut, no interpolation');
+
+      const ipHi = interp({ sceneCutSensitivity: 1.0 });
+      await ipHi.pushFrame({ ...fRed, timestampUs: 0, durationUs: 4000 });
+      const rHi = await ipHi.pushFrame({ ...fBlu, timestampUs: 4000, durationUs: 4000 });
+      ok(rHi.frames.length === 2 && engineCalls.length === 1, 'sensitivity 1 => no cuts on red->blue, interpolation runs');
+
+      ipHi.setSceneCutSensitivity(0.2);
+      const rDyn = await ipHi.pushFrame({ ...fRed, timestampUs: 8000, durationUs: 4000 });
+      ok(rDyn.cut === true && ipHi.getStats().sceneCutSensitivity === 0.2, 'setSceneCutSensitivity updates dynamically');
+    }
+
+    // 10b. sceneCutEnabled=false disables scene-cut protection even for pure black->white
+    {
+      const fBlk = { rgba: rgbaFrame(w, h, 0, 0, 0), width: w, height: h };
+      const fWht = { rgba: rgbaFrame(w, h, 255, 255, 255), width: w, height: h };
+      const ipOff = createInterpolator({ rifeEngine: fakeRife, sceneCutEnabled: false, sceneCutSensitivity: 0.30, downsampleSize: 8, onLog: () => {} });
+      await ipOff.pushFrame({ ...fBlk, timestampUs: 0, durationUs: 4000 });
+      const rOff = await ipOff.pushFrame({ ...fWht, timestampUs: 4000, durationUs: 4000 });
+      ok(rOff.frames.length === 2 && rOff.cut === false && ipOff.getStats().sceneCutEnabled === false, 'sceneCutEnabled=false bypasses cut detection even on black->white');
+      ipOff.setSceneCutEnabled(true);
+      const rBack = await ipOff.pushFrame({ ...fBlk, timestampUs: 8000, durationUs: 4000 });
+      ok(rBack.frames.length === 1 && rBack.cut === true && ipOff.getStats().sceneCutEnabled === true, 'setSceneCutEnabled(true) re-enables cut detection');
+    }
+
+    // 11. resolution change mid-stream
+    {
+      const ip = interp();
+      await ip.pushFrame({ ...fRed, timestampUs: 0, durationUs: 4000 });
+      const r = await ip.pushFrame({ rgba: rgbaFrame(16, 8, 255, 0, 0), width: 16, height: 8, timestampUs: 4000, durationUs: 4000 });
+      ok(r.frames.length === 1 && engineCalls.length === 0 && ip.getStats().resolutionChangeCount === 1, 'mid-stream resolution change skips RIFE safely');
+    }
+
+    // 12. timestep always 0.5, never 0 or 1
+    {
+      const ip = interp();
+      await ip.pushFrame({ ...fRed, timestampUs: 0, durationUs: 4000 });
+      await ip.pushFrame({ ...fRed2, timestampUs: 4000, durationUs: 4000 });
+      ip.flush();
+      const timesteps = engineCalls.map((c) => c.timestep);
+      ok(timesteps.length === 1 && timesteps[0] === 0.5, '2x interpolation uses timestep 0.5 only', `timesteps=${JSON.stringify(timesteps)}`);
+      ok(!timesteps.includes(0) && !timesteps.includes(1), 'timestep never 0 or 1');
+    }
+
+    // 13. original frames verbatim (even if caller mutates input buffer after pushFrame)
+    {
+      const ip = interp();
+      const inRed = rgbaFrame(w, h, 255, 0, 0);
+      const snapshot = new Uint8ClampedArray(inRed);
+      await ip.pushFrame({ rgba: inRed, width: w, height: h, timestampUs: 0, durationUs: 4000 });
+      inRed[0] = 0; // mutate caller buffer
+      const r = await ip.pushFrame({ ...fRed2, timestampUs: 4000, durationUs: 4000 });
+      ok(sameRgba(r.frames[0].rgba, snapshot), 'emitted original frame is byte-identical to source');
+    }
+
+    // 14. max two source buffers
+    {
+      const ip = interp();
+      let maxBuffered = 0;
+      for (let t = 0; t < 40000; t += 4000) {
+        await ip.pushFrame({ ...fRed, timestampUs: t, durationUs: 4000 });
+        maxBuffered = Math.max(maxBuffered, ip.getStats().bufferedFrames);
+        await ip.pushFrame({ ...fRed2, timestampUs: t + 2000, durationUs: 4000 });
+        maxBuffered = Math.max(maxBuffered, ip.getStats().bufferedFrames);
+      }
+      ip.flush();
+      ok(maxBuffered <= 1 && ip.getStats().bufferedFrames === 0, 'at most one held frame between pushes (two source buffers max incl. transient)', `maxBuffered=${maxBuffered}`);
+    }
+
+    // 15. release & invalid options
+    {
+      const ip = interp();
+      await ip.pushFrame({ ...fRed, timestampUs: 0, durationUs: 4000 });
+      ip.release();
+      ok(ip.getStats().bufferedFrames === 0, 'release clears held buffer');
+    }
+    try { createInterpolator({ sceneCutSensitivity: 1.5 }); ok(false, 'bad sensitivity throws'); } catch { ok(true, 'bad sceneCutSensitivity throws'); }
+    try { createInterpolator({ maxInterpolationGapUs: 0 }); ok(false, 'bad gap throws'); } catch { ok(true, 'bad maxInterpolationGapUs throws'); }
+    try {
+      const ip = interp();
+      await ip.pushFrame({ ...fRed, timestampUs: NaN, durationUs: 4000 });
+      ok(false, 'NaN timestamp rejected');
+    } catch { ok(true, 'NaN timestamp rejected'); }
+
+    // ---------- summary ----------
+    const fails = results.filter((r) => r.status === 'FAIL').length;
+    const skips = results.filter((r) => r.status === 'SKIP').length;
+    summaryEl.textContent = `FINISHED: ${results.length} checks — ${results.length - fails - skips} passed, ${fails} failed, ${skips} skipped.`;
+    summaryEl.className = fails === 0 ? 'pass' : 'fail';
+    console.log(`RESULT: FINAL fails=${fails} skips=${skips}`);
+  } catch (err) {
+    console.error('HARNESS ERROR', err);
+    line('fail', `HARNESS ERROR: ${err.stack}`);
+    summaryEl.textContent = `FINISHED: HARNESS ERROR ${err.message}`;
+    summaryEl.className = 'fail';
+  }
+})();
+</script>
+</html>

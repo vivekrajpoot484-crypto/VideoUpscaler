@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Export Pipeline Integration Tests (Phase 4B)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.45; padding: 16px; background: #0b0c10; color: #c9d1d9; }
+  h1 { font-size: 16px; border-bottom: 1px solid #30363d; padding-bottom: 8px; }
+  .pass { color: #3fb950; } .fail { color: #f85149; } .skip { color: #d2a8ff; } .info { color: #58a6ff; }
+  #log { white-space: pre-wrap; max-height: 75vh; overflow: auto; border: 1px solid #30363d; padding: 10px; border-radius: 6px; background: #050607; }
+  #summary { margin-top: 10px; font-weight: bold; }
+</style>
+<div><h1>Integration Tests (export-pipeline.js + rife-engine + interpolator + upscaler)</h1><div id="log"></div><div id="summary"></div></div>
+<script type="module">
+import { startVideoExport } from '/src/export-pipeline.js';
+import { validateExportedBlob, EXPORT_PROFILES } from '/src/video-encoder.js';
+import { inspectVideoFile } from '/src/video-decoder.js';
+import { createUpscaleEngine } from '/src/engine.js';
+import { createTiledUpscaler } from '/src/tiled-upscaler.js';
+import { createRifeEngine } from '/src/rife-engine.js';
+
+const MP4 = EXPORT_PROFILES.find((p) => p.id === 'mp4-avc');
+const WEBM = EXPORT_PROFILES.find((p) => p.id === 'webm-vp9');
+
+const logEl = document.getElementById('log');
+const summaryEl = document.getElementById('summary');
+const results = [];
+
+function line(cls, text) {
+  const div = document.createElement('div');
+  div.className = cls;
+  div.textContent = text;
+  logEl.appendChild(div);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function info(text) {
+  line('info', `· ${text}`);
+  console.log(`INFO: ${text}`);
+}
+function result(name, status, detail = '') {
+  results.push({ name, status, detail });
+  const mark = status === 'PASS' ? '\u2713' : status === 'FAIL' ? '\u2717' : '\u25cb';
+  line(status.toLowerCase(), `${mark} ${name}${detail ? ' — ' + detail : ''}`);
+  console.log(`RESULT: ${status} ${name} ${detail}`);
+}
+function ok(cond, name, detail = '') {
+  result(name, cond ? 'PASS' : 'FAIL', detail);
+}
+
+async function fetchFile(name) {
+  const resp = await fetch(`/test/assets/${name}`);
+  if (!resp.ok) throw new Error(`asset ${name} not fetchable: HTTP ${resp.status}`);
+  const ab = await resp.arrayBuffer();
+  const mime = name.endsWith('.webm') ? 'video/webm' : 'video/mp4';
+  return new File([ab], name, { type: mime });
+}
+
+async function saveOutputForFfprobe(tag, ext, blob) {
+  try {
+    if (typeof window.__writeExportChunk === 'function') {
+      const filename = `${tag}.${ext}`;
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      const CHUNK = 32768;
+      for (let off = 0; off < buf.length; off += CHUNK) {
+        const slice = buf.subarray(off, Math.min(buf.length, off + CHUNK));
+        let bin = '';
+        for (let i = 0; i < slice.length; i += 1) bin += String.fromCharCode(slice[i]);
+        await window.__writeExportChunk(filename, btoa(bin), off === 0);
+      }
+      return true;
+    }
+    const resp = await fetch(`/__save?name=${encodeURIComponent(`${tag}.${ext}`)}`, {
+      method: 'POST',
+      body: blob,
+    });
+    if (!resp.ok) {
+      info(`saveOutputForFfprobe(${tag}) HTTP ${resp.status}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    info(`saveOutputForFfprobe(${tag}) unavailable: ${err.message}`);
+    return false;
+  }
+}
+
+function makeStubRife() {
+  let runCount = 0;
+  return {
+    getGpuDevice: () => null,
+    getState: () => ({ session: {}, deviceLost: false, runCount }),
+    run: async ({ rgba0, rgba1, width, height, timestep, signal }) => {
+      if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+      runCount += 1;
+      const out = new Uint8ClampedArray(rgba0.length);
+      for (let i = 0; i < rgba0.length; i += 4) {
+        out[i] = Math.round((rgba0[i] + rgba1[i]) / 2);
+        out[i + 1] = Math.round((rgba0[i + 1] + rgba1[i + 1]) / 2);
+        out[i + 2] = Math.round((rgba0[i + 2] + rgba1[i + 2]) / 2);
+        out[i + 3] = 255;
+      }
+      return { rgba: out, width, height, timestep, inferMs: 0.5, runCount, outDims: [1, 3, height, width] };
+    },
+  };
+}
+
+function makeStreamCollector(mime) {
+  const parts = []; // { position, bytes }
+  let maxLen = 0;
+  const writable = new WritableStream({
+    write(chunk) {
+      const data = chunk?.data;
+      const pos = chunk?.position ?? maxLen;
+      if (data) {
+        const copy = new Uint8Array(data.byteLength);
+        copy.set(data);
+        parts.push({ position: pos, bytes: copy });
+        if (pos + copy.byteLength > maxLen) maxLen = pos + copy.byteLength;
+      }
+    },
+  });
+  function toBlob() {
+    const out = new Uint8Array(maxLen);
+    for (const p of parts) {
+      out.set(p.bytes, p.position);
+    }
+    return new Blob([out], { type: mime });
+  }
+  return { writable, toBlob };
+}
+
+(async () => {
+  const savedExports = [];
+  window.__savedExports = savedExports;
+  let upscaleEngine = null;
+  let tiledUpscaler = null;
+  let rifeEngine = null;
+
+  try {
+    // Initialize shared upscale engine + RIFE engine on ONE GPUDevice singleton.
+    upscaleEngine = createUpscaleEngine({ onLog: () => {} });
+    const upProbe = await upscaleEngine.probeWebGPU();
+    if (!upProbe.webgpuSupported || !upProbe.adapter) {
+      result('WebGPU availability', 'SKIP', 'WebGPU unavailable; real-model integration tests skipped');
+      summaryEl.textContent = 'FINISHED: WebGPU unavailable';
+      console.log('RESULT: FINAL fails=0 skips=1');
+      return;
+    }
+
+    await upscaleEngine.loadModel();
+    tiledUpscaler = createTiledUpscaler(upscaleEngine, { onLog: () => {} });
+
+    const sharedDevice = upscaleEngine.getGpuDevice();
+    rifeEngine = createRifeEngine({
+      externalGpuDevice: sharedDevice,
+      externalAdapterInfo: upProbe.adapterInfoText,
+      onLog: (m) => info(m),
+    });
+    await rifeEngine.probeWebGPU();
+    await rifeEngine.loadModel();
+    ok(
+      rifeEngine.getGpuDevice() === sharedDevice,
+      'shared GPUDevice between upscale and RIFE engines',
+      `adapter=${upProbe.adapterInfoText}`
+    );
+
+    const stubRife = makeStubRife();
+
+    async function runScenario({
+      id,
+      asset,
+      interpolation,
+      mode = 'interpolate-then-upscale',
+      containerProfile,
+      outputMode = 'memory',
+      rifeImpl = rifeEngine,
+      cancelAfterMs = null,
+      expectedWidth = null,
+      expectedHeight = null,
+      expectedCuts = null,
+      expectAudio = null,
+      expectedMinFrames = null,
+      expectedExactFrames = null,
+      expectCutAtSec = null,
+      label,
+    }) {
+      const full = `${label} [${id}]`;
+      try {
+        const file = await fetchFile(asset);
+        const sourceMeta = await inspectVideoFile(file);
+        const streamCol = outputMode === 'stream' ? makeStreamCollector(containerProfile.mime) : null;
+        const t0 = performance.now();
+
+        const controller = startVideoExport({
+          file,
+          sourceMeta,
+          engine: mode === 'interpolate-only' && interpolation ? null : upscaleEngine,
+          tiledUpscaler: mode === 'interpolate-only' && interpolation ? undefined : tiledUpscaler,
+          profile: containerProfile,
+          bitratePreset: 'balanced',
+          pipelineMode: 'cpu-tiled',
+          outputMode,
+          writableStream: streamCol ? streamCol.writable : null,
+          getValidationBlob: streamCol ? async () => streamCol.toBlob() : null,
+          interpolation,
+          interpolationMode: mode,
+          rifeEngine: interpolation ? rifeImpl : null,
+          onProgress: () => {},
+          onLog: () => {},
+        });
+
+        let timer = null;
+        if (cancelAfterMs !== null) {
+          timer = setTimeout(() => controller.cancel(), cancelAfterMs);
+        }
+
+        const res = await controller.done;
+        if (timer) clearTimeout(timer);
+        const stats = controller.getStats();
+        const elapsed = performance.now() - t0;
+
+        if (cancelAfterMs !== null) {
+          ok(
+            res.cancelled === true && stats.cancelled === true,
+            `${full}: cancelled cleanly`,
+            `cancelled=${res.cancelled} processed=${stats.processedFrames} decClosed=${stats.decoderClosed} encClosed=${stats.encoderClosed} elapsed=${elapsed.toFixed(0)}ms`
+          );
+          return;
+        }
+
+        ok(res.cancelled === false, `${full}: completed`, `elapsed=${elapsed.toFixed(0)}ms processed=${stats.processedFrames} interp=${stats.interpolatedFrames} cuts=${stats.interpolationCuts}`);
+
+        const blob = outputMode === 'stream' ? streamCol.toBlob() : res.blob;
+        ok(blob && blob.size > 0, `${full}: non-empty output`, `bytes=${blob?.size || 0}`);
+
+        const validation = await validateExportedBlob(blob);
+        ok(Boolean(validation?.video), `${full}: valid container`, `${validation.container} ${validation.video.width}x${validation.video.height} ${validation.video.codecString} pkts=${validation.video.packetCount} dur=${validation.video.durationSec?.toFixed(3)}s audio=${validation.audio ? `${validation.audio.codec}(${validation.audio.packetCount})` : 'none'}`);
+
+        if (expectedWidth !== null && expectedHeight !== null) {
+          ok(
+            validation.video.width === expectedWidth && validation.video.height === expectedHeight,
+            `${full}: output resolution`,
+            `${validation.video.width}x${validation.video.height} (expected ${expectedWidth}x${expectedHeight})`
+          );
+        }
+        if (expectAudio === true) {
+          ok(Boolean(validation.audio && validation.audio.packetCount > 0), `${full}: audio preserved`, `codec=${validation.audio?.codec} pkts=${validation.audio?.packetCount}`);
+        }
+        if (expectedCuts !== null) {
+          ok(stats.interpolationCuts === expectedCuts, `${full}: scene cut count`, `cuts=${stats.interpolationCuts} expected=${expectedCuts}`);
+        }
+        if (expectedExactFrames !== null) {
+          ok(stats.processedFrames === expectedExactFrames, `${full}: exact frame count`, `got=${stats.processedFrames} expected=${expectedExactFrames}`);
+        } else if (expectedMinFrames !== null) {
+          ok(stats.processedFrames >= expectedMinFrames, `${full}: min frame count`, `got=${stats.processedFrames} min=${expectedMinFrames}`);
+        }
+
+        const saved = await saveOutputForFfprobe(id, containerProfile.ext, blob);
+        savedExports.push({
+          id,
+          ext: containerProfile.ext,
+          saved,
+          expectedFrames: stats.processedFrames,
+          expectedWidth: validation.video.width,
+          expectedHeight: validation.video.height,
+          expectAudio: Boolean(expectAudio),
+          expectedAudioCodec: validation.audio?.codec || null,
+          expectCutAtSec,
+          sourceFrames: sourceMeta.totalFrames,
+          sourceDurationSec: sourceMeta.durationSec,
+          interpolation,
+          label: full,
+        });
+      } catch (err) {
+        result(full, 'FAIL', `${err.name}: ${err.message}`);
+      }
+    }
+
+    // --- PART A: REAL WebGPU RIFE v4.9 integration tests (Mode A + Mode B + stream + cancel) ---
+    await runScenario({
+      id: 'real-24to48-mp4', asset: 'src-short-24fps.mp4', interpolation: true, mode: 'interpolate-only',
+      containerProfile: MP4, expectedWidth: 640, expectedHeight: 360, expectedExactFrames: 23, expectAudio: true,
+      label: 'REAL RIFE 24->48 MP4+AAC',
+    });
+    await runScenario({
+      id: 'real-30to60-mp4', asset: 'src-short-30fps.mp4', interpolation: true, mode: 'interpolate-only',
+      containerProfile: MP4, expectedWidth: 320, expectedHeight: 180, expectedExactFrames: 21,
+      label: 'REAL RIFE 30->60 MP4',
+    });
+    await runScenario({
+      id: 'real-60to120-mp4', asset: 'src-short-60fps.mp4', interpolation: true, mode: 'interpolate-only',
+      containerProfile: MP4, expectedWidth: 320, expectedHeight: 180, expectedExactFrames: 23,
+      label: 'REAL RIFE 60->120 MP4',
+    });
+    await runScenario({
+      id: 'real-cut-mp4', asset: 'src-short-cut.mp4', interpolation: true, mode: 'interpolate-only',
+      containerProfile: MP4, expectedWidth: 320, expectedHeight: 180, expectedCuts: 1, expectedExactFrames: 22,
+      expectCutAtSec: 0.2,
+      label: 'REAL RIFE hard-cut MP4',
+    });
+    await runScenario({
+      id: 'real-vfr-mp4', asset: 'src-short-vfr.mp4', interpolation: true, mode: 'interpolate-only',
+      containerProfile: MP4, expectedWidth: 320, expectedHeight: 180, expectedExactFrames: 15,
+      label: 'REAL RIFE VFR MP4',
+    });
+    await runScenario({
+      id: 'real-dup-mp4', asset: 'src-dup.mp4', interpolation: true, mode: 'interpolate-only',
+      containerProfile: MP4, expectedWidth: 320, expectedHeight: 180, expectedExactFrames: 21,
+      label: 'REAL RIFE dup-ts MP4',
+    });
+    await runScenario({
+      id: 'real-24to48-webm-opus', asset: 'src-short-24fps-opus.webm', interpolation: true, mode: 'interpolate-only',
+      containerProfile: WEBM, expectedWidth: 320, expectedHeight: 180, expectedExactFrames: 23, expectAudio: true,
+      label: 'REAL RIFE 24->48 WebM+Opus',
+    });
+    await runScenario({
+      id: 'real-mode-b-mp4', asset: 'src-short-30fps.mp4', interpolation: true, mode: 'interpolate-then-upscale',
+      containerProfile: MP4, expectedWidth: 640, expectedHeight: 360, expectedExactFrames: 21,
+      label: 'REAL RIFE Mode-B interp+2xUpscale MP4',
+    });
+    await runScenario({
+      id: 'real-stream-mp4', asset: 'src-short-24fps.mp4', interpolation: true, mode: 'interpolate-only',
+      containerProfile: MP4, outputMode: 'stream', expectedWidth: 640, expectedHeight: 360, expectedExactFrames: 23, expectAudio: true,
+      label: 'REAL RIFE streaming MP4+AAC',
+    });
+    await runScenario({
+      id: 'real-cancel-mp4', asset: 'src-24fps.mp4', interpolation: true, mode: 'interpolate-only',
+      containerProfile: MP4, cancelAfterMs: 900,
+      label: 'REAL RIFE cancel mid-export',
+    });
+
+    // --- PART B: Full-length timestamp & container verification (stub RIFE for speed) ---
+    await runScenario({
+      id: 'full-24to48-mp4', asset: 'src-24fps.mp4', interpolation: true, mode: 'interpolate-only',
+      rifeImpl: stubRife, containerProfile: MP4, expectedWidth: 640, expectedHeight: 360, expectedExactFrames: 239, expectAudio: true,
+      label: 'FULL 24->48 MP4+AAC (stub RIFE)',
+    });
+    await runScenario({
+      id: 'full-30to60-mp4', asset: 'src-30fps.mp4', interpolation: true, mode: 'interpolate-only',
+      rifeImpl: stubRife, containerProfile: MP4, expectedWidth: 640, expectedHeight: 360, expectedExactFrames: 299, expectAudio: true,
+      label: 'FULL 30->60 MP4+AAC (stub RIFE)',
+    });
+    await runScenario({
+      id: 'full-60to120-mp4', asset: 'src-60fps.mp4', interpolation: true, mode: 'interpolate-only',
+      rifeImpl: stubRife, containerProfile: MP4, expectedWidth: 640, expectedHeight: 360, expectedExactFrames: 239, expectAudio: true,
+      label: 'FULL 60->120 MP4+AAC (stub RIFE)',
+    });
+    await runScenario({
+      id: 'full-cut-mp4', asset: 'src-cut.mp4', interpolation: true, mode: 'interpolate-only',
+      rifeImpl: stubRife, containerProfile: MP4, expectedWidth: 640, expectedHeight: 360, expectedCuts: 1, expectedExactFrames: 298,
+      expectCutAtSec: 2.5,
+      label: 'FULL hard-cut MP4 (stub RIFE)',
+    });
+    await runScenario({
+      id: 'full-vfr-mp4', asset: 'src-vfr.mp4', interpolation: true, mode: 'interpolate-only',
+      rifeImpl: stubRife, containerProfile: MP4, expectedWidth: 640, expectedHeight: 360, expectedExactFrames: 121,
+      label: 'FULL VFR MP4 (stub RIFE)',
+    });
+
+    // --- PART C: Regression tests (interpolation OFF, existing 2x upscale path unchanged) ---
+    await runScenario({
+      id: 'reg-no-interp-mp4', asset: 'src-short-24fps.mp4', interpolation: false,
+      containerProfile: MP4, expectedWidth: 1280, expectedHeight: 720, expectedExactFrames: 12, expectAudio: true,
+      label: 'REGRESSION no-interp 2xUpscale MP4+AAC',
+    });
+    await runScenario({
+      id: 'reg-no-interp-webm', asset: 'src-short-24fps-opus.webm', interpolation: false,
+      containerProfile: WEBM, expectedWidth: 640, expectedHeight: 360, expectedExactFrames: 12, expectAudio: true,
+      label: 'REGRESSION no-interp 2xUpscale WebM+Opus',
+    });
+    await runScenario({
+      id: 'reg-no-interp-stream-mp4', asset: 'src-short-24fps.mp4', interpolation: false,
+      containerProfile: MP4, outputMode: 'stream', expectedWidth: 1280, expectedHeight: 720, expectedExactFrames: 12, expectAudio: true,
+      label: 'REGRESSION no-interp streaming MP4+AAC',
+    });
+
+    await rifeEngine.releaseSession();
+    tiledUpscaler?.releaseBuffers?.();
+    await upscaleEngine.releaseSession();
+    upscaleEngine.releaseScratchBuffers();
+
+    const fails = results.filter((r) => r.status === 'FAIL').length;
+    const skips = results.filter((r) => r.status === 'SKIP').length;
+    summaryEl.textContent = `FINISHED: ${results.length} checks — ${results.length - fails - skips} passed, ${fails} failed, ${skips} skipped.`;
+    summaryEl.className = fails === 0 ? 'pass' : 'fail';
+    console.log(`RESULT: FINAL fails=${fails} skips=${skips}`);
+  } catch (err) {
+    console.error('HARNESS ERROR', err);
+    line('fail', `HARNESS ERROR: ${err.stack}`);
+    summaryEl.textContent = `FINISHED: HARNESS ERROR ${err.message}`;
+    summaryEl.className = 'fail';
+  }
+})();
+</script>
+</html>

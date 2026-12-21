@@ -1,0 +1,19 @@
+{
+  "name": "rve-webgpu-phase1-test",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "mediabunny": "^1.66.8",
+    "onnxruntime-web": "1.31.1"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0",
+    "vite": "^8.4.4"
+  }
+}

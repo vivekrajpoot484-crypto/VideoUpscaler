@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>RIFE Visual Inspection Tool (Phase 4D)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg: #0f1115; --surface: #171a21; --border: #2c313c; --text: #e6e9ef; --muted: #98a1b2; --accent: #4c9aff; --ok: #34d399; --warn: #f59e0b; --mono: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 18px; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; font-size: 13px; }
+  h1 { margin: 0 0 6px; font-size: 18px; }
+  p.sub { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 14px; }
+  select, button, input[type="file"] { background: #1f232b; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12.5px; }
+  button { cursor: pointer; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  #status { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  .triplet { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  figure { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  figcaption { padding: 7px 10px; font-family: var(--mono); font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; }
+  canvas { display: block; width: 100%; height: auto; background: #000; image-rendering: pixelated; }
+  .strip-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 12px; overflow-x: auto; }
+  .strip-wrap h2 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .strip { display: flex; gap: 6px; }
+  .thumb { flex: 0 0 auto; border: 2px solid var(--border); border-radius: 4px; padding: 2px; cursor: pointer; background: #0d0f12; text-align: center; }
+  .thumb.active { border-color: var(--accent); }
+  .thumb.interp { border-color: rgba(52, 211, 153, 0.55); }
+  .thumb.cut { border-color: rgba(245, 158, 11, 0.7); }
+  .thumb canvas { width: 112px; height: auto; }
+  .thumb span { display: block; font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 2px; }
+  @media (max-width: 960px) { .triplet { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+<h1>RIFE Visual Inspection Workflow (Phase 4D)</h1>
+<p class="sub">Local WebGPU inspection of Original Frame A, RIFE-Generated Midpoint Frame (timestep 0.5), Original Frame B, and 4&times; amplified |Mid &minus; linear blend| difference map to reveal ghosting, warping, and occlusion artifacts. Preserves exact timestamps and scene cuts.</p>
+
+<div class="bar">
+  <label>Clip
+    <select id="sel-clip">
+      <option value="d4-fast-pan.mp4">d4-fast-pan.mp4 (fast pan)</option>
+      <option value="d4-cel-anim.mp4">d4-cel-anim.mp4 (synthetic cel anim)</option>
+      <option value="d4-motion-blur.mp4">d4-motion-blur.mp4 (motion blur)</option>
+      <option value="d4-occlusion.mp4">d4-occlusion.mp4 (occlusion)</option>
+      <option value="d4-transitions.mp4">d4-transitions.mp4 (transitions)</option>
+      <option value="src-short-24fps.mp4">src-short-24fps.mp4 (testsrc AAC)</option>
+      <option value="src-short-cut.mp4">src-short-cut.mp4 (hard cut)</option>
+    </select>
+  </label>
+  <label>Mode
+    <select id="sel-mode">
+      <option value="interpolate-only" selected>Mode A (interpolate only)</option>
+      <option value="interpolate-then-upscale">Mode B (interpolate &rarr; 2&times; upscale)</option>
+    </select>
+  </label>
+  <label>Pair #
+    <select id="sel-pair"></select>
+  </label>
+  <button id="btn-run">Run Inspection</button>
+  <input id="file-input" type="file" accept="video/mp4,video/webm" />
+</div>
+
+<div id="status">Idle. Click "Run Inspection" to decode, run real RIFE v4.9 WebGPU, and inspect frames.</div>
+
+<section class="triplet">
+  <figure><figcaption><span>Original Frame A</span><span id="meta-a">&mdash;</span></figcaption><canvas id="c-a"></canvas></figure>
+  <figure><figcaption><span>Generated Mid (0.5)</span><span id="meta-m">&mdash;</span></figcaption><canvas id="c-m"></canvas></figure>
+  <figure><figcaption><span>Original Frame B</span><span id="meta-b">&mdash;</span></figcaption><canvas id="c-b"></canvas></figure>
+  <figure><figcaption><span>4&times; |Mid &minus; Blend|</span><span id="meta-d">&mdash;</span></figcaption><canvas id="c-d"></canvas></figure>
+</section>
+
+<div class="strip-wrap">
+  <h2>Source Frame Sequence</h2>
+  <div id="strip-src" class="strip"></div>
+</div>
+<div class="strip-wrap">
+  <h2>Interpolated Output Sequence (exact order &amp; timestamps)</h2>
+  <div id="strip-out" class="strip"></div>
+</div>
+
+<script type="module">
+import { inspectVideoFile, startVideoDecode } from '/src/video-decoder.js';
+import { createUpscaleEngine } from '/src/engine.js';
+import { createTiledUpscaler } from '/src/tiled-upscaler.js';
+import { createRifeEngine } from '/src/rife-engine.js';
+import { createInterpolator } from '/src/interpolator.js';
+
+const selClip = document.getElementById('sel-clip');
+const selMode = document.getElementById('sel-mode');
+const selPair = document.getElementById('sel-pair');
+const btnRun = document.getElementById('btn-run');
+const fileInput = document.getElementById('file-input');
+const statusEl = document.getElementById('status');
+const cA = document.getElementById('c-a');
+const cM = document.getElementById('c-m');
+const cB = document.getElementById('c-b');
+const cD = document.getElementById('c-d');
+const metaA = document.getElementById('meta-a');
+const metaM = document.getElementById('meta-m');
+const metaB = document.getElementById('meta-b');
+const metaD = document.getElementById('meta-d');
+const stripSrc = document.getElementById('strip-src');
+const stripOut = document.getElementById('strip-out');
+
+let upscaleEngine = null;
+let tiledUpscaler = null;
+let rifeEngine = null;
+let currentPairs = [];
+let customFile = null;
+
+function drawRgba(canvas, rgba, w, h) {
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba), w, h), 0, 0);
+}
+
+function drawDiff(canvas, fA, fM, fB, w, h) {
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < out.length; i += 4) {
+    const bR = (fA[i] + fB[i]) * 0.5;
+    const bG = (fA[i + 1] + fB[i + 1]) * 0.5;
+    const bB = (fA[i + 2] + fB[i + 2]) * 0.5;
+    out[i] = Math.min(255, Math.abs(fM[i] - bR) * 4);
+    out[i + 1] = Math.min(255, Math.abs(fM[i + 1] - bG) * 4);
+    out[i + 2] = Math.min(255, Math.abs(fM[i + 2] - bB) * 4);
+    out[i + 3] = 255;
+  }
+  drawRgba(canvas, out, w, h);
+}
+
+function showPair(idx) {
+  const p = currentPairs[idx];
+  if (!p) return;
+  drawRgba(cA, p.a.rgba, p.a.width, p.a.height);
+  drawRgba(cB, p.b.rgba, p.b.width, p.b.height);
+  metaA.textContent = `#${idx} @ ${(p.a.timestampUs / 1000).toFixed(2)} ms`;
+  metaB.textContent = `#${idx + 1} @ ${(p.b.timestampUs / 1000).toFixed(2)} ms`;
+  if (p.mid) {
+    drawRgba(cM, p.mid.rgba, p.mid.width, p.mid.height);
+    drawDiff(cD, p.a.rgba, p.mid.rgba, p.b.rgba, p.mid.width, p.mid.height);
+    metaM.textContent = `@ ${(p.mid.timestampUs / 1000).toFixed(2)} ms (${p.inferMs.toFixed(0)} ms)`;
+    metaD.textContent = `cutScore=${p.cutScore.toFixed(3)}`;
+  } else {
+    cM.width = p.a.width; cM.height = p.a.height;
+    const ctx = cM.getContext('2d'); ctx.fillStyle = '#2a1d08'; ctx.fillRect(0, 0, cM.width, cM.height);
+    ctx.fillStyle = '#f59e0b'; ctx.font = 'bold 14px monospace'; ctx.fillText('CUT / SKIPPED', 12, 28);
+    cD.width = p.a.width; cD.height = p.a.height;
+    cD.getContext('2d').clearRect(0, 0, cD.width, cD.height);
+    metaM.textContent = `BYPASSED (cut=${p.cut}, score=${p.cutScore.toFixed(3)})`;
+    metaD.textContent = 'no midpoint synthesized';
+  }
+  document.querySelectorAll('#strip-src .thumb').forEach((el, i) => el.classList.toggle('active', i === idx || i === idx + 1));
+}
+
+async function ensureEngines(needUpscale) {
+  if (!rifeEngine) {
+    rifeEngine = createRifeEngine({ externalGpuDevice: upscaleEngine?.getGpuDevice?.() || null });
+    await rifeEngine.probeWebGPU();
+    await rifeEngine.loadModel();
+  }
+  if (needUpscale && !upscaleEngine) {
+    upscaleEngine = createUpscaleEngine({});
+    await upscaleEngine.probeWebGPU();
+    await upscaleEngine.loadModel();
+    tiledUpscaler = createTiledUpscaler(upscaleEngine, {});
+  }
+}
+
+async function runInspection() {
+  btnRun.disabled = true;
+  try {
+    const mode = selMode.value;
+    const needUpscale = mode === 'interpolate-then-upscale';
+    statusEl.textContent = 'Initializing WebGPU model session(s)…';
+    await ensureEngines(needUpscale);
+
+    let file = customFile;
+    if (!file) {
+      const resp = await fetch(`/test/assets/${selClip.value}`);
+      file = new File([await resp.arrayBuffer()], selClip.value, { type: 'video/mp4' });
+    }
+    const meta = await inspectVideoFile(file);
+    statusEl.textContent = `Decoding & running RIFE on ${file.name} (${meta.displayWidth}x${meta.displayHeight}, ${meta.totalFrames ?? '?'} frames)…`;
+
+    const scratch = document.createElement('canvas');
+    const sctx = scratch.getContext('2d', { willReadFrequently: true });
+    const srcFrames = [];
+    const dec = startVideoDecode({ file, decoderConfig: meta.decoderConfig, maxQueuedFrames: 2 });
+    while (true) {
+      const item = await dec.queue.dequeue();
+      if (!item) break;
+      try {
+        const w = item.frame.displayWidth || item.frame.codedWidth;
+        const h = item.frame.displayHeight || item.frame.codedHeight;
+        scratch.width = w; scratch.height = h;
+        sctx.drawImage(item.frame, 0, 0, w, h);
+        srcFrames.push({ rgba: new Uint8ClampedArray(sctx.getImageData(0, 0, w, h).data), width: w, height: h, timestampUs: item.timestamp, durationUs: item.duration });
+      } finally {
+        dec.queue.release(item);
+      }
+    }
+    await dec.done;
+
+    const ip = createInterpolator({ rifeEngine, sceneCutEnabled: true, sceneCutSensitivity: 0.30 });
+    const outFrames = [];
+    currentPairs = [];
+    const inferTimes = [];
+
+    for (let i = 0; i < srcFrames.length; i += 1) {
+      const f = srcFrames[i];
+      const t0 = performance.now();
+      const res = await ip.pushFrame(f);
+      const dt = performance.now() - t0;
+      if (i > 0) {
+        const mid = res.frames.find((x) => x.kind === 'interpolated') || null;
+        if (mid) inferTimes.push(dt);
+        let pairA = srcFrames[i - 1];
+        let pairB = srcFrames[i];
+        let pairMid = mid;
+        if (needUpscale) {
+          const upA = await tiledUpscaler.upscaleRgbaTiled({ rgba: pairA.rgba, width: pairA.width, height: pairA.height, tileSize: 256, overlap: 16, blendMode: 'linear' });
+          const upB = await tiledUpscaler.upscaleRgbaTiled({ rgba: pairB.rgba, width: pairB.width, height: pairB.height, tileSize: 256, overlap: 16, blendMode: 'linear' });
+          pairA = { ...pairA, rgba: upA.rgba, width: upA.width, height: upA.height };
+          pairB = { ...pairB, rgba: upB.rgba, width: upB.width, height: upB.height };
+          if (pairMid) {
+            const upM = await tiledUpscaler.upscaleRgbaTiled({ rgba: pairMid.rgba, width: pairMid.width, height: pairMid.height, tileSize: 256, overlap: 16, blendMode: 'linear' });
+            pairMid = { ...pairMid, rgba: upM.rgba, width: upM.width, height: upM.height };
+          }
+        }
+        currentPairs.push({ a: pairA, b: pairB, mid: pairMid, cut: res.cut, cutScore: res.cutScore || 0, inferMs: dt });
+      }
+      for (const ef of res.frames) outFrames.push(ef);
+    }
+    for (const ef of ip.flush().frames) outFrames.push(ef);
+    ip.release();
+
+    selPair.innerHTML = '';
+    currentPairs.forEach((p, i) => {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = `Pair ${i}→${i + 1}${p.cut ? ' [CUT]' : ''}`;
+      selPair.appendChild(opt);
+    });
+
+    stripSrc.innerHTML = '';
+    srcFrames.forEach((f, i) => {
+      const div = document.createElement('div');
+      div.className = 'thumb';
+      const cv = document.createElement('canvas'); drawRgba(cv, f.rgba, f.width, f.height);
+      const sp = document.createElement('span'); sp.textContent = `S${i} ${(f.timestampUs / 1000).toFixed(1)}ms`;
+      div.append(cv, sp);
+      div.onclick = () => { const p = Math.min(i, currentPairs.length - 1); selPair.value = String(p); showPair(p); };
+      stripSrc.appendChild(div);
+    });
+
+    stripOut.innerHTML = '';
+    outFrames.forEach((f, i) => {
+      const div = document.createElement('div');
+      div.className = `thumb ${f.kind === 'interpolated' ? 'interp' : ''}`;
+      const cv = document.createElement('canvas'); drawRgba(cv, f.rgba, f.width, f.height);
+      const sp = document.createElement('span'); sp.textContent = `${f.kind === 'interpolated' ? 'I' : 'O'}${i} ${(f.timestampUs / 1000).toFixed(1)}ms`;
+      div.append(cv, sp);
+      stripOut.appendChild(div);
+    });
+
+    showPair(0);
+    const stats = ip.getStats();
+    const sorted = [...inferTimes].sort((a, b) => a - b);
+    const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+    statusEl.textContent = `DONE: ${file.name} | mode=${mode} | src=${srcFrames.length} gen=${stats.interpolatedCount} out=${outFrames.length} cuts=${stats.cutCount} | medPairMs=${med.toFixed(1)}ms`;
+  } catch (err) {
+    statusEl.textContent = `ERROR: ${err.message}`;
+    console.error(err);
+  } finally {
+    btnRun.disabled = false;
+  }
+}
+
+selPair.onchange = () => showPair(Number(selPair.value));
+selClip.onchange = () => { customFile = null; };
+fileInput.onchange = (e) => { customFile = e.target.files?.[0] || null; };
+btnRun.onclick = runInspection;
+</script>
+</html>

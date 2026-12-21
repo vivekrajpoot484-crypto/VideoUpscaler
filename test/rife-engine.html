@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>RIFE Engine Unit &amp; WebGPU Tests</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.45; padding: 16px; background: #0b0c10; color: #c9d1d9; }
+  h1 { font-size: 16px; border-bottom: 1px solid #30363d; padding-bottom: 8px; }
+  .pass { color: #3fb950; } .fail { color: #f85149; } .skip { color: #d2a8ff; } .info { color: #58a6ff; }
+  #log { white-space: pre-wrap; max-height: 75vh; overflow: auto; border: 1px solid #30363d; padding: 10px; border-radius: 6px; background: #050607; }
+  #summary { margin-top: 10px; font-weight: bold; }
+</style>
+<div><h1>RIFE Engine Unit &amp; WebGPU Tests (web/src/rife-engine.js)</h1><div id="log"></div><div id="summary"></div></div>
+<script type="module">
+import * as ort from 'onnxruntime-web/webgpu';
+import { createUpscaleEngine } from '/src/engine.js';
+import {
+  createRifeEngine,
+  DEFAULT_MODEL_URL,
+  DEFAULT_FALLBACK_DOWNLOAD_URL,
+  DEFAULT_EXPECTED_SHA256,
+  EXPECTED_INPUT_NAMES,
+  EXPECTED_OUTPUT_NAME,
+  RIFE_ERROR_CODE,
+} from '/src/rife-engine.js';
+
+const logEl = document.getElementById('log');
+const summaryEl = document.getElementById('summary');
+const results = [];
+const realFetch = globalThis.fetch.bind(globalThis);
+let fetchHandler = null;
+
+function line(cls, text) {
+  const div = document.createElement('div');
+  div.className = cls;
+  div.textContent = text;
+  logEl.appendChild(div);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function info(text) {
+  line('info', `· ${text}`);
+  console.log(`INFO: ${text}`);
+}
+function result(name, status, detail = '') {
+  results.push({ name, status, detail });
+  const mark = status === 'PASS' ? '\u2713' : status === 'FAIL' ? '\u2717' : '\u25cb';
+  line(status.toLowerCase(), `${mark} ${name}${detail ? ' — ' + detail : ''}`);
+  console.log(`RESULT: ${status} ${name} ${detail}`);
+}
+function ok(cond, name, detail = '') {
+  result(name, cond ? 'PASS' : 'FAIL', detail);
+}
+
+globalThis.fetch = async (input, init) => {
+  const url = String(input);
+  if (fetchHandler) {
+    const handled = fetchHandler(url, init);
+    if (handled) return handled;
+  }
+  return realFetch(url, init);
+};
+
+async function clearRifeCache() {
+  if (typeof indexedDB === 'undefined') return;
+  await new Promise((resolve) => {
+    const req = indexedDB.open('RVE', 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains('rifeModels')) {
+        req.result.createObjectStore('rifeModels', { keyPath: 'url' });
+      }
+    };
+    req.onsuccess = () => {
+      try {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('rifeModels')) { resolve(); return; }
+        const tx = db.transaction('rifeModels', 'readwrite');
+        tx.objectStore('rifeModels').clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    };
+    req.onerror = () => resolve();
+  });
+}
+
+function makeMovingSquareFrame(w, h, squareX, squareY, squareSize) {
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const idx = (y * w + x) * 4;
+      const inBox = x >= squareX && x < squareX + squareSize && y >= squareY && y < squareY + squareSize;
+      if (inBox) {
+        rgba[idx] = 240;
+        rgba[idx + 1] = 210;
+        rgba[idx + 2] = 60;
+      } else {
+        rgba[idx] = Math.round((x / Math.max(1, w - 1)) * 40) + 16;
+        rgba[idx + 1] = Math.round((y / Math.max(1, h - 1)) * 50) + 24;
+        rgba[idx + 2] = 48;
+      }
+      rgba[idx + 3] = 255;
+    }
+  }
+  return rgba;
+}
+
+function meanAbsDiffRgba(a, b) {
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+    n += 3;
+  }
+  return sum / n;
+}
+
+function bytesEqual(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+(async () => {
+  try {
+    await clearRifeCache();
+
+    // ---------- 1. Vendored model & SHA-256 ----------
+    const modelResp = await realFetch(DEFAULT_MODEL_URL);
+    ok(modelResp.ok, 'local model hosting: model URL fetchable', `HTTP ${modelResp.status}`);
+    const modelBytes = await modelResp.arrayBuffer();
+    const hash = Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', modelBytes)))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    ok(hash === DEFAULT_EXPECTED_SHA256, 'SHA-256 verification of vendored model', `size=${modelBytes.byteLength} hash=${hash}`);
+
+    // ---------- 2. Unit tests with stub InferenceSession ----------
+    const allPlanes = (r, g, b) => (data, w, h) => {
+      const sp = w * h;
+      for (let i = 0; i < sp; i += 1) {
+        data[i] = r;
+        data[sp + i] = g;
+        data[2 * sp + i] = b;
+      }
+    };
+
+    function makeOutputTensor(w, h, build) {
+      const data = new Float32Array(3 * w * h);
+      build(data, w, h);
+      return { type: 'float32', dims: [1, 3, h, w], getData: async () => data, dispose: () => {} };
+    }
+    function makeFakeSession(build) {
+      return {
+        inputNames: [...EXPECTED_INPUT_NAMES],
+        outputNames: [EXPECTED_OUTPUT_NAME],
+        run: async (feeds) => {
+          const h = feeds.img0.dims[2];
+          const w = feeds.img0.dims[3];
+          return { output: makeOutputTensor(w, h, build) };
+        },
+        dispose: () => {},
+        release: () => {},
+      };
+    }
+
+    let disposeCallCount = 0;
+    const origTensorDispose = ort.Tensor.prototype.dispose;
+    ort.Tensor.prototype.dispose = function () {
+      disposeCallCount += 1;
+      return origTensorDispose.call(this);
+    };
+
+    const unitEngine = createRifeEngine({ onLog: () => {} });
+    ok(
+      typeof unitEngine.loadModel === 'function' &&
+        typeof unitEngine.downloadModel === 'function' &&
+        typeof unitEngine.run === 'function' &&
+        typeof unitEngine.runInference === 'function' &&
+        typeof unitEngine.releaseSession === 'function' &&
+        typeof unitEngine.releaseBuffers === 'function' &&
+        typeof unitEngine.getGpuDevice === 'function',
+      'engine API surface'
+    );
+    ok(DEFAULT_MODEL_URL === '/models/rife/rife-v4.9-ensemble.onnx', 'default model URL is local');
+    ok(DEFAULT_EXPECTED_SHA256.length === 64, 'expected SHA-256 constant present');
+    ok(unitEngine.getState().executionProvider === 'webgpu', 'executionProvider pinned to webgpu');
+    ok(unitEngine.getState().graphCaptureEnabled === false, 'graphCaptureEnabled is false');
+
+    // loadModel rejects before WebGPU probe
+    try {
+      await unitEngine.loadModel();
+      ok(false, 'loadModel rejects without WebGPU probe', 'resolved unexpectedly');
+    } catch (err) {
+      ok(err.code === RIFE_ERROR_CODE.WEBGPU_UNAVAILABLE, 'loadModel rejects with WEBGPU_UNAVAILABLE before probe', `code=${err.code}`);
+      ok(unitEngine.getState().session === null, 'no session created after refused load');
+    }
+
+    // Inject mock GPU device to deterministically test hash mismatch, download flow, and device loss
+    function createMockGpuDevice() {
+      let resolveLost;
+      const lost = new Promise((resolve) => { resolveLost = resolve; });
+      return {
+        device: { features: new Set(['shader-f16']), lost },
+        triggerLoss: (reason = 'destroyed', message = 'Simulated loss') => resolveLost({ reason, message }),
+      };
+    }
+
+    // Hash mismatch rejected & not cached
+    await clearRifeCache();
+    const mock1 = createMockGpuDevice();
+    const badHashEngine = createRifeEngine({ externalGpuDevice: mock1.device, onLog: () => {} });
+    await badHashEngine.probeWebGPU();
+    fetchHandler = (url) => {
+      if (url === DEFAULT_MODEL_URL) {
+        const tampered = new Uint8Array(modelBytes.slice(0));
+        tampered[0] ^= 0xff;
+        return new Response(tampered.buffer);
+      }
+      return null;
+    };
+    try {
+      await badHashEngine.loadModel({ forceReload: true });
+      ok(false, 'hash mismatch rejected', 'resolved unexpectedly');
+    } catch (err) {
+      ok(err.code === RIFE_ERROR_CODE.HASH_MISMATCH, 'hash mismatch -> HASH_MISMATCH error', `code=${err.code}`);
+      ok(badHashEngine.getState().session === null, 'session stays null after hash mismatch');
+      ok(badHashEngine.getState().sha256Verified === false, 'sha256Verified stays false after mismatch');
+    }
+    fetchHandler = null;
+
+    // Missing local model -> MODEL_DOWNLOAD_REQUIRED (no silent fallback)
+    await clearRifeCache();
+    const mock2 = createMockGpuDevice();
+    const missingEngine = createRifeEngine({
+      modelUrl: '/models/rife/does-not-exist.onnx',
+      externalGpuDevice: mock2.device,
+      onLog: () => {},
+    });
+    await missingEngine.probeWebGPU();
+    try {
+      await missingEngine.loadModel();
+      ok(false, 'missing model -> MODEL_DOWNLOAD_REQUIRED', 'resolved unexpectedly');
+    } catch (err) {
+      ok(err.code === RIFE_ERROR_CODE.MODEL_DOWNLOAD_REQUIRED, 'missing local model surfaces download-required', `code=${err.code}`);
+      ok(missingEngine.getState().downloadRequired === true, 'downloadRequired flag set');
+    }
+
+    // User-approved downloadModel: verifies SHA-256, calls onProgress, caches under modelUrl
+    await clearRifeCache();
+    const mock3 = createMockGpuDevice();
+    const dlEngine = createRifeEngine({
+      modelUrl: '/models/rife/does-not-exist-dl.onnx',
+      externalGpuDevice: mock3.device,
+      onLog: () => {},
+    });
+    await dlEngine.probeWebGPU();
+    const progressCalls = [];
+    const requestedUrls = [];
+    fetchHandler = (url) => {
+      requestedUrls.push(url);
+      if (url === DEFAULT_FALLBACK_DOWNLOAD_URL) {
+        return new Response(modelBytes.slice(0), {
+          headers: { 'content-length': String(modelBytes.byteLength) },
+        });
+      }
+      return null;
+    };
+    try {
+      await dlEngine.downloadModel({ onProgress: (p) => progressCalls.push(p) });
+    } catch (err) {
+      // Expected to fail only at InferenceSession.create because mock3.device is not a real GPUDevice.
+      ok(
+        err.code !== RIFE_ERROR_CODE.HASH_MISMATCH && err.code !== RIFE_ERROR_CODE.MODEL_DOWNLOAD_REQUIRED,
+        'downloadModel verified SHA-256 and bypassed local 404',
+        `err=${err.name}:${err.message}`
+      );
+    }
+    ok(progressCalls.length > 0 && progressCalls[progressCalls.length - 1].loaded === modelBytes.byteLength, 'downloadModel reported progress', `events=${progressCalls.length}`);
+    ok(dlEngine.getState().sha256Verified === true, 'downloadModel verified SHA-256');
+    ok(requestedUrls.filter((u) => u === '/models/rife/does-not-exist-dl.onnx').length === 0, 'downloadModel did not re-fetch missing local URL');
+    fetchHandler = null;
+    await clearRifeCache();
+
+    // Device-loss handling before loadModel
+    const mockLoss = createMockGpuDevice();
+    const lossEngine = createRifeEngine({ externalGpuDevice: mockLoss.device, onLog: () => {} });
+    await lossEngine.probeWebGPU();
+    mockLoss.triggerLoss('destroyed', 'GPU reset test');
+    await new Promise((r) => setTimeout(r, 20));
+    ok(lossEngine.getState().deviceLost === true, 'device loss detected on GPUDevice.lost');
+    try {
+      await lossEngine.loadModel();
+      ok(false, 'loadModel rejects after device loss', 'resolved unexpectedly');
+    } catch (err) {
+      ok(err.code === RIFE_ERROR_CODE.DEVICE_LOST, 'loadModel rejects with DEVICE_LOST', `code=${err.code}`);
+    }
+
+    // ---------- 3. runInference input/output validation ----------
+    const w = 8, h = 4;
+    const rgba0 = new Uint8ClampedArray(w * h * 4);
+    const rgba1 = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < rgba0.length; i += 4) {
+      rgba0[i] = 200; rgba0[i + 1] = 100; rgba0[i + 2] = 50; rgba0[i + 3] = 255;
+      rgba1[i] = 20; rgba1[i + 1] = 220; rgba1[i + 2] = 180; rgba1[i + 3] = 255;
+    }
+    const rgba0Copy = new Uint8ClampedArray(rgba0);
+    const rgba1Copy = new Uint8ClampedArray(rgba1);
+
+    async function expectInvalid(input, label) {
+      try {
+        await unitEngine.runInference({ session: makeFakeSession(() => {}), rgba0, rgba1, width: w, height: h, ...input });
+        ok(false, label, 'resolved unexpectedly');
+      } catch (err) {
+        ok(err.code === RIFE_ERROR_CODE.INVALID_INPUT, label, `code=${err.code}`);
+      }
+    }
+    await expectInvalid({ timestep: 0 }, 'timestep 0 rejected');
+    await expectInvalid({ timestep: 1 }, 'timestep 1 rejected');
+    await expectInvalid({ timestep: -0.5 }, 'negative timestep rejected');
+    await expectInvalid({ timestep: 1.5 }, 'timestep > 1 rejected');
+    await expectInvalid({ timestep: NaN }, 'NaN timestep rejected');
+    await expectInvalid({ rgba0: new Uint8ClampedArray(100), rgba1 }, 'RGBA size mismatch rejected');
+    await expectInvalid({ width: 0, height: 4 }, 'zero width rejected');
+    await expectInvalid({ width: 4.5, height: 4 }, 'non-integer width rejected');
+    await expectInvalid({ width: 8193, height: 4 }, 'oversize width rejected');
+
+    try {
+      await unitEngine.run({ rgba0, rgba1, width: w, height: h, timestep: 0.5 });
+      ok(false, 'unloaded session run -> LOAD_FAILED', 'resolved unexpectedly');
+    } catch (err) {
+      ok(err.code === RIFE_ERROR_CODE.LOAD_FAILED, 'unloaded session run -> LOAD_FAILED', `code=${err.code}`);
+    }
+
+    // Input tensor validation (normalized [0,1] RGB NCHW)
+    let capturedInput = null;
+    const inspectSess = {
+      inputNames: [...EXPECTED_INPUT_NAMES],
+      outputNames: [EXPECTED_OUTPUT_NAME],
+      run: async (feeds) => {
+        const d0 = await feeds.img0.getData();
+        const dt = await feeds.timestep.getData();
+        capturedInput = {
+          dims0: Array.from(feeds.img0.dims),
+          dims1: Array.from(feeds.img1.dims),
+          type0: feeds.img0.type,
+          type1: feeds.img1.type,
+          typeT: feeds.timestep.type,
+          dimsT: Array.from(feeds.timestep.dims),
+          r0: d0[0],
+          g0: d0[w * h],
+          b0: d0[2 * w * h],
+          t: dt[0],
+        };
+        return { output: makeOutputTensor(w, h, allPlanes(0.5, 0.25, 0.75)) };
+      },
+    };
+    const out = await unitEngine.runInference({ session: inspectSess, rgba0, rgba1, width: w, height: h, timestep: 0.5 });
+    ok(
+      capturedInput.type0 === 'float32' &&
+        capturedInput.type1 === 'float32' &&
+        capturedInput.typeT === 'float32' &&
+        JSON.stringify(capturedInput.dims0) === JSON.stringify([1, 3, h, w]) &&
+        JSON.stringify(capturedInput.dims1) === JSON.stringify([1, 3, h, w]) &&
+        JSON.stringify(capturedInput.dimsT) === '[1]',
+      'input tensors are float32 NCHW [1,3,H,W] and timestep [1]',
+      JSON.stringify(capturedInput)
+    );
+    ok(
+      Math.abs(capturedInput.r0 - 200 / 255) < 1e-6 &&
+        Math.abs(capturedInput.g0 - 100 / 255) < 1e-6 &&
+        Math.abs(capturedInput.b0 - 50 / 255) < 1e-6,
+      'input RGB normalized to [0,1] in planar NCHW order',
+      `r=${capturedInput.r0.toFixed(4)} g=${capturedInput.g0.toFixed(4)} b=${capturedInput.b0.toFixed(4)}`
+    );
+    ok(bytesEqual(rgba0, rgba0Copy) && bytesEqual(rgba1, rgba1Copy), 'original RGBA source buffers unmodified');
+
+    // Output dims, channel correctness, rounding (0.5->128, 0.25->64, 0.75->191)
+    ok(
+      JSON.stringify(out.outDims) === JSON.stringify([1, 3, h, w]),
+      'output dims [1,3,H,W] match input spatial size',
+      `outDims=${JSON.stringify(out.outDims)}`
+    );
+    ok(
+      out.rgba[0] === 128 && out.rgba[1] === 64 && out.rgba[2] === 191 && out.rgba[3] === 255,
+      'channel correctness: NCHW planes deplaned to RGBA with alpha 255',
+      `rgba=(${out.rgba[0]},${out.rgba[1]},${out.rgba[2]},${out.rgba[3]})`
+    );
+
+    // Output dtype & dims validation
+    try {
+      await unitEngine.runInference({
+        session: { inputNames: EXPECTED_INPUT_NAMES, outputNames: [EXPECTED_OUTPUT_NAME], run: async () => ({ output: { type: 'float16', dims: [1, 3, h, w], getData: async () => new Uint16Array(3 * w * h), dispose: () => {} } }) },
+        rgba0, rgba1, width: w, height: h, timestep: 0.5,
+      });
+      ok(false, 'wrong output dtype rejected', 'resolved unexpectedly');
+    } catch (err) {
+      ok(err.code === RIFE_ERROR_CODE.RUN_FAILED, 'wrong output dtype rejected', `code=${err.code}`);
+    }
+    try {
+      await unitEngine.runInference({
+        session: { inputNames: EXPECTED_INPUT_NAMES, outputNames: [EXPECTED_OUTPUT_NAME], run: async () => ({ output: { type: 'float32', dims: [1, 3, h + 1, w], getData: async () => new Float32Array(3 * (h + 1) * w), dispose: () => {} } }) },
+        rgba0, rgba1, width: w, height: h, timestep: 0.5,
+      });
+      ok(false, 'wrong output dims rejected', 'resolved unexpectedly');
+    } catch (err) {
+      ok(err.code === RIFE_ERROR_CODE.RUN_FAILED, 'wrong output dims rejected', `code=${err.code}`);
+    }
+
+    // Output clamping
+    const clampOut = await unitEngine.runInference({ session: makeFakeSession(allPlanes(1.5, -0.2, 0.5)), rgba0, rgba1, width: w, height: h, timestep: 0.5 });
+    let clampOk = true;
+    for (let i = 0; i < clampOut.rgba.length; i += 4) {
+      if (clampOut.rgba[i] !== 255 || clampOut.rgba[i + 1] !== 0 || clampOut.rgba[i + 2] !== 128 || clampOut.rgba[i + 3] !== 255) {
+        clampOk = false;
+      }
+    }
+    ok(clampOk, 'output clamped to [0,1] then [0,255]');
+
+    // NaN / Infinity detection
+    const nanSess = makeFakeSession((data, fw, fh) => {
+      const sp = fw * fh;
+      data[0] = NaN; data[sp] = NaN; data[2 * sp] = NaN;
+      data[1] = Infinity; data[sp + 1] = -Infinity; data[2 * sp + 1] = Infinity;
+      for (let i = 2; i < sp; i += 1) { data[i] = 0.25; data[sp + i] = 0.25; data[2 * sp + i] = 0.25; }
+    });
+    const nanOut = await unitEngine.runInference({ session: nanSess, rgba0, rgba1, width: w, height: h, timestep: 0.5 });
+    ok(nanOut.stats.nanCount === 3 && nanOut.stats.infCount === 3, 'NaN/Infinity detected and counted', `nan=${nanOut.stats.nanCount} inf=${nanOut.stats.infCount}`);
+    ok(nanOut.rgba[0] === 0 && nanOut.rgba[1] === 0 && nanOut.rgba[2] === 0, 'NaN pixels converted to 0');
+    ok(nanOut.rgba[4] === 0 && nanOut.rgba[5] === 0 && nanOut.rgba[6] === 0, 'Infinity pixels converted to 0');
+    ok(nanOut.stats.minVal === 0.25 && nanOut.stats.maxVal === 0.25, 'finite stats ignore NaN/Inf', `min=${nanOut.stats.minVal} max=${nanOut.stats.maxVal}`);
+
+    // Timestep pass-through: 0.25 / 0.5 / 0.75
+    const steps = [];
+    const stepSess = makeFakeSession(allPlanes(0.5, 0.5, 0.5));
+    stepSess.run = async (feeds) => {
+      const tData = await feeds.timestep.getData();
+      steps.push(tData[0]);
+      return { output: makeOutputTensor(w, h, allPlanes(0.5, 0.5, 0.5)) };
+    };
+    await unitEngine.runInference({ session: stepSess, rgba0, rgba1, width: w, height: h, timestep: 0.25 });
+    await unitEngine.runInference({ session: stepSess, rgba0, rgba1, width: w, height: h, timestep: 0.5 });
+    await unitEngine.runInference({ session: stepSess, rgba0, rgba1, width: w, height: h, timestep: 0.75 });
+    ok(steps[0] === 0.25 && steps[1] === 0.5 && steps[2] === 0.75, 'timestep 0.25/0.5/0.75 passed to session.run', `steps=${JSON.stringify(steps)}`);
+
+    // Tensor disposal: 3 input + 1 output = 4 tensors per run
+    let outDisposed = 0;
+    const dispSess = {
+      inputNames: [...EXPECTED_INPUT_NAMES],
+      outputNames: [EXPECTED_OUTPUT_NAME],
+      run: async () => {
+        const t = makeOutputTensor(w, h, allPlanes(0.2, 0.4, 0.6));
+        t.dispose = () => { outDisposed += 1; };
+        return { output: t };
+      },
+    };
+    const beforeDispose = disposeCallCount;
+    await unitEngine.runInference({ session: dispSess, rgba0, rgba1, width: w, height: h, timestep: 0.5 });
+    ok(disposeCallCount === beforeDispose + 3 && outDisposed === 1, 'all 3 input tensors + 1 output tensor disposed', `in=${disposeCallCount - beforeDispose} out=${outDisposed}`);
+
+    // Cancellation: pre-aborted rejects before session.run
+    const ac = new AbortController();
+    ac.abort();
+    let runCalled = false;
+    try {
+      await unitEngine.runInference({
+        session: { run: async () => { runCalled = true; return { output: makeOutputTensor(w, h, allPlanes(0.5, 0.5, 0.5)) }; } },
+        rgba0, rgba1, width: w, height: h, timestep: 0.5, signal: ac.signal,
+      });
+      ok(false, 'pre-aborted run rejects AbortError', 'resolved unexpectedly');
+    } catch (err) {
+      ok(err.name === 'AbortError' && !runCalled, 'pre-aborted cancellation rejects before session.run', `name=${err.name} runCalled=${runCalled}`);
+    }
+
+    // Mid-run cancellation: rejects immediately, late tensors still disposed
+    const midLog = [];
+    const midSess = {
+      inputNames: [...EXPECTED_INPUT_NAMES],
+      outputNames: [EXPECTED_OUTPUT_NAME],
+      run: async () => {
+        await new Promise((r) => setTimeout(r, 120));
+        const t = makeOutputTensor(w, h, allPlanes(0.5, 0.5, 0.5));
+        t.dispose = () => midLog.push('dispose-output');
+        return { output: t };
+      },
+    };
+    const mc = new AbortController();
+    const beforeMidDispose = disposeCallCount;
+    const tAbort0 = performance.now();
+    const midPromise = unitEngine.runInference({ session: midSess, rgba0, rgba1, width: w, height: h, timestep: 0.5, signal: mc.signal });
+    setTimeout(() => mc.abort(), 30);
+    try {
+      await midPromise;
+      ok(false, 'mid-run abort rejects', 'resolved unexpectedly');
+    } catch (err) {
+      const dtAbort = performance.now() - tAbort0;
+      ok(err.name === 'AbortError' && dtAbort < 100, 'mid-run abort rejects immediately with AbortError', `name=${err.name} dt=${dtAbort.toFixed(0)}ms`);
+    }
+    await new Promise((r) => setTimeout(r, 180));
+    ok(midLog.includes('dispose-output') && disposeCallCount === beforeMidDispose + 3, 'all tensors disposed after aborted run settles', `log=${JSON.stringify(midLog)} inDisposed=${disposeCallCount - beforeMidDispose}`);
+
+    // Mid-run device loss race
+    const midLoss = createMockGpuDevice();
+    let midLossReject;
+    const midLossPromise = new Promise((_, rej) => { midLossReject = rej; });
+    midLossPromise.catch(() => {});
+    const hangSess = { run: () => new Promise(() => {}) };
+    const lossRunPromise = unitEngine.runInference({
+      session: hangSess, rgba0, rgba1, width: w, height: h, timestep: 0.5,
+      activeDeviceLostPromise: midLossPromise,
+    });
+    setTimeout(() => midLossReject(Object.assign(new Error('lost mid-run'), { code: RIFE_ERROR_CODE.DEVICE_LOST })), 25);
+    try {
+      await lossRunPromise;
+      ok(false, 'mid-run device loss rejects', 'resolved unexpectedly');
+    } catch (err) {
+      ok(err.code === RIFE_ERROR_CODE.DEVICE_LOST, 'mid-run device loss rejects immediately with DEVICE_LOST', `code=${err.code}`);
+    }
+
+    await unitEngine.releaseSession();
+    ok(unitEngine.getState().session === null, 'releaseSession clears session');
+    ort.Tensor.prototype.dispose = origTensorDispose;
+
+    // ---------- 4. REAL WebGPU RIFE v4.9 ensemble tests ----------
+    await clearRifeCache();
+    const realEngine = createRifeEngine({ onLog: (msg) => info(msg) });
+    const probe = await realEngine.probeWebGPU();
+    if (!probe.webgpuSupported) {
+      result('Real WebGPU RIFE v4.9 tests', 'SKIP', 'navigator.gpu unavailable in this host');
+    } else {
+      info(`WebGPU adapter: ${probe.adapterInfoText} | shader-f16=${probe.hasShaderF16}`);
+      const loadRes = await realEngine.loadModel();
+      ok(loadRes.sha256Verified === true, 'real WebGPU: model loaded & SHA-256 verified', `initMs=${loadRes.sessionInitMs.toFixed(1)}ms bytes=${loadRes.modelBytes}`);
+      ok(
+        JSON.stringify(loadRes.inputNames) === JSON.stringify(EXPECTED_INPUT_NAMES) &&
+          JSON.stringify(loadRes.outputNames) === JSON.stringify([EXPECTED_OUTPUT_NAME]),
+        'real WebGPU: graph inputs/outputs verified',
+        `in=${JSON.stringify(loadRes.inputNames)} out=${JSON.stringify(loadRes.outputNames)}`
+      );
+      ok(realEngine.getGpuDevice() !== null, 'real WebGPU: active GPUDevice captured for device-loss monitoring');
+
+      // Moving square test at 128x72 (non-multiple of 64 to verify dynamic padding + slice!)
+      const tw = 128, th = 72;
+      const fA = makeMovingSquareFrame(tw, th, 16, 20, 24);
+      const fB = makeMovingSquareFrame(tw, th, 64, 20, 24);
+      const fACopy = new Uint8ClampedArray(fA);
+      const fBCopy = new Uint8ClampedArray(fB);
+
+      const r025 = await realEngine.run({ rgba0: fA, rgba1: fB, width: tw, height: th, timestep: 0.25 });
+      const r050 = await realEngine.run({ rgba0: fA, rgba1: fB, width: tw, height: th, timestep: 0.5 });
+      const r075 = await realEngine.run({ rgba0: fA, rgba1: fB, width: tw, height: th, timestep: 0.75 });
+      const r050b = await realEngine.run({ rgba0: fA, rgba1: fB, width: tw, height: th, timestep: 0.5 });
+
+      ok(
+        r050.width === tw && r050.height === th && r050.outDims[2] === th && r050.outDims[3] === tw,
+        'real WebGPU: dynamic non-multiple-of-64 resolution 128x72',
+        `outDims=${JSON.stringify(r050.outDims)}`
+      );
+      ok(
+        r025.stats.nanCount === 0 && r025.stats.infCount === 0 &&
+          r050.stats.nanCount === 0 && r050.stats.infCount === 0 &&
+          r075.stats.nanCount === 0 && r075.stats.infCount === 0,
+        'real WebGPU: zero NaN/Infinity across timesteps 0.25/0.5/0.75',
+        `range050=[${r050.stats.minVal.toFixed(4)}, ${r050.stats.maxVal.toFixed(4)}]`
+      );
+      const d025A = meanAbsDiffRgba(r025.rgba, fA);
+      const d050A = meanAbsDiffRgba(r050.rgba, fA);
+      const d075A = meanAbsDiffRgba(r075.rgba, fA);
+      const d025B = meanAbsDiffRgba(r025.rgba, fB);
+      const d075B = meanAbsDiffRgba(r075.rgba, fB);
+      ok(
+        d025A < d075A && d075B < d025B && d050A > 0.5,
+        'real WebGPU: timesteps 0.25/0.5/0.75 interpolate motion in correct order',
+        `diffA=(${d025A.toFixed(2)}, ${d050A.toFixed(2)}, ${d075A.toFixed(2)}) diffB=(${d025B.toFixed(2)}, ${d075B.toFixed(2)})`
+      );
+      ok(
+        bytesEqual(r050.rgba, r050b.rgba) && realEngine.getState().runCount === 4,
+        'real WebGPU: repeated inference deterministic & runCount incremented',
+        `runCount=${realEngine.getState().runCount}`
+      );
+      ok(bytesEqual(fA, fACopy) && bytesEqual(fB, fBCopy), 'real WebGPU: source frame buffers preserved verbatim');
+
+      // Odd spatial dims check (130x74)
+      const ow = 130, oh = 74;
+      const oA = makeMovingSquareFrame(ow, oh, 10, 16, 20);
+      const oB = makeMovingSquareFrame(ow, oh, 50, 16, 20);
+      const rOdd = await realEngine.run({ rgba0: oA, rgba1: oB, width: ow, height: oh, timestep: 0.5 });
+      ok(rOdd.width === ow && rOdd.height === oh && rOdd.stats.nanCount === 0 && rOdd.stats.infCount === 0, 'real WebGPU: dynamic resolution 130x74', `inferMs=${rOdd.inferMs.toFixed(1)}ms`);
+
+      // Real WebGPU speed benchmark at 320x180, 640x360, 1280x720
+      const benchResults = [];
+      for (const [bw, bh, runs] of [[320, 180, 5], [640, 360, 5], [1280, 720, 3]]) {
+        const bA = makeMovingSquareFrame(bw, bh, Math.round(bw * 0.2), Math.round(bh * 0.3), Math.round(bh * 0.2));
+        const bB = makeMovingSquareFrame(bw, bh, Math.round(bw * 0.45), Math.round(bh * 0.3), Math.round(bh * 0.2));
+        // Warmup
+        await realEngine.run({ rgba0: bA, rgba1: bB, width: bw, height: bh, timestep: 0.5 });
+        const times = [];
+        for (let i = 0; i < runs; i += 1) {
+          const res = await realEngine.run({ rgba0: bA, rgba1: bB, width: bw, height: bh, timestep: 0.5 });
+          times.push(res.inferMs);
+        }
+        const sorted = [...times].sort((a, b) => a - b);
+        const median = sorted[Math.floor(sorted.length / 2)];
+        const avg = times.reduce((s, v) => s + v, 0) / times.length;
+        const heapMiB = globalThis.performance?.memory?.usedJSHeapSize
+          ? (globalThis.performance.memory.usedJSHeapSize / (1024 * 1024)).toFixed(1)
+          : 'n/a';
+        benchResults.push({ res: `${bw}x${bh}`, medianMs: +median.toFixed(1), avgMs: +avg.toFixed(1), times: times.map((t) => +t.toFixed(1)), heapMiB });
+        info(`BENCH ${bw}x${bh}: median=${median.toFixed(1)}ms avg=${avg.toFixed(1)}ms runs=${JSON.stringify(times.map((t) => +t.toFixed(1)))} heap=${heapMiB}MiB`);
+      }
+      window.__rifeBench = benchResults;
+      ok(benchResults.length === 3, 'real WebGPU: performance benchmark collected', JSON.stringify(benchResults));
+
+      // Real WebGPU shared GPUDevice test with upscale engine (no second adapter!)
+      const sharedDev = realEngine.getGpuDevice();
+      const upscaleEngine = createUpscaleEngine({ onLog: () => {} });
+      await upscaleEngine.probeWebGPU();
+      await upscaleEngine.loadModel();
+      const upscaleDev = upscaleEngine.getGpuDevice();
+      ok(
+        upscaleDev === sharedDev,
+        'real WebGPU: RIFE and upscale engines share the exact same GPUDevice singleton',
+        `sameDevice=${upscaleDev === sharedDev}`
+      );
+      await upscaleEngine.releaseSession();
+      upscaleEngine.releaseScratchBuffers();
+
+      // Release cleanup
+      await realEngine.releaseSession();
+      ok(realEngine.getState().session === null, 'real WebGPU: releaseSession cleans up session and buffers');
+    }
+
+    // ---------- summary ----------
+    const fails = results.filter((r) => r.status === 'FAIL').length;
+    const skips = results.filter((r) => r.status === 'SKIP').length;
+    summaryEl.textContent = `FINISHED: ${results.length} checks — ${results.length - fails - skips} passed, ${fails} failed, ${skips} skipped.`;
+    summaryEl.className = fails === 0 ? 'pass' : 'fail';
+    console.log(`RESULT: FINAL fails=${fails} skips=${skips}`);
+  } catch (err) {
+    console.error('HARNESS ERROR', err);
+    line('fail', `HARNESS ERROR: ${err.stack}`);
+    summaryEl.textContent = `FINISHED: HARNESS ERROR ${err.message}`;
+    summaryEl.className = 'fail';
+  }
+})();
+</script>
+</html>

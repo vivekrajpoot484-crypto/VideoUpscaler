@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Phase 4C UI &amp; Workflow Unit Tests</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.45; padding: 16px; background: #0b0c10; color: #c9d1d9; }
+  h1 { font-size: 16px; border-bottom: 1px solid #30363d; padding-bottom: 8px; }
+  .pass { color: #3fb950; } .fail { color: #f85149; } .skip { color: #d2a8ff; } .info { color: #58a6ff; }
+  #log { white-space: pre-wrap; max-height: 75vh; overflow: auto; border: 1px solid #30363d; padding: 10px; border-radius: 6px; background: #050607; }
+  #summary { margin-top: 10px; font-weight: bold; }
+</style>
+<div><h1>Phase 4C UI Helper &amp; State Tests (web/src/video-ui.js)</h1><div id="log"></div><div id="summary"></div></div>
+<script type="module">
+import { computeInterpolationFpsInfo, estimateInterpolationTime } from '/src/video-ui.js';
+
+const logEl = document.getElementById('log');
+const summaryEl = document.getElementById('summary');
+const results = [];
+
+function line(cls, text) {
+  const div = document.createElement('div');
+  div.className = cls;
+  div.textContent = text;
+  logEl.appendChild(div);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function result(name, status, detail = '') {
+  results.push({ name, status, detail });
+  const mark = status === 'PASS' ? '\u2713' : status === 'FAIL' ? '\u2717' : '\u25cb';
+  line(status.toLowerCase(), `${mark} ${name}${detail ? ' — ' + detail : ''}`);
+  console.log(`RESULT: ${status} ${name} ${detail}`);
+}
+function ok(cond, name, detail = '') {
+  result(name, cond ? 'PASS' : 'FAIL', detail);
+}
+
+(() => {
+  try {
+    // 1. No video loaded
+    {
+      const r = computeInterpolationFpsInfo(null);
+      ok(r.suggestedPreset === 'auto' && r.invalidFps === false && r.pillText.includes('upload'), 'no video loaded FPS info');
+    }
+
+    // 2. Unknown FPS (must NOT fabricate 30 fps)
+    {
+      const r = computeInterpolationFpsInfo({ fps: null, isCfr: null });
+      ok(r.pillText.toLowerCase().includes('unknown') && r.isVfr === true && r.note.includes('timestamps'), 'unknown FPS falls back to timestamps without inventing rate', r.note);
+    }
+
+    // 3. Invalid high FPS (> 120)
+    {
+      const r = computeInterpolationFpsInfo({ fps: 240, isCfr: true });
+      ok(r.invalidFps === true && r.pillText.includes('unsupported'), 'invalid FPS > 120 flagged unsupported', r.pillText);
+    }
+
+    // 4. CFR 24 -> 48, 30 -> 60, 60 -> 120 auto-suggestion
+    {
+      const r24 = computeInterpolationFpsInfo({ fps: 24, isCfr: true });
+      const r30 = computeInterpolationFpsInfo({ fps: 30, isCfr: true });
+      const r60 = computeInterpolationFpsInfo({ fps: 60, isCfr: true });
+      ok(r24.suggestedPreset === '24-48' && r24.outFpsForProbe === 48 && r24.pillTone === 'cfr', '24 fps CFR suggests 24-48', JSON.stringify(r24));
+      ok(r30.suggestedPreset === '30-60' && r30.outFpsForProbe === 60 && r30.pillTone === 'cfr', '30 fps CFR suggests 30-60', JSON.stringify(r30));
+      ok(r60.suggestedPreset === '60-120' && r60.outFpsForProbe === 120 && r60.pillTone === 'cfr', '60 fps CFR suggests 60-120', JSON.stringify(r60));
+    }
+
+    // 5. Non-standard CFR (e.g. 25 fps) uses auto (50 fps)
+    {
+      const r25 = computeInterpolationFpsInfo({ fps: 25, isCfr: true });
+      ok(r25.suggestedPreset === 'auto' && r25.outFpsForProbe === 50 && r25.pillText.includes('50'), '25 fps CFR reports ~50 fps auto', r25.pillText);
+    }
+
+    // 6. Mismatched manual preset explains actual timestamps always used
+    {
+      const rMis = computeInterpolationFpsInfo({ fps: 24, isCfr: true }, '60-120');
+      ok(rMis.note.includes('does not match') && rMis.note.includes('48') && rMis.outFpsForProbe === 48, 'mismatched preset warns honestly and uses actual rate', rMis.note);
+    }
+
+    // 7. VFR clearly distinguished as estimated and never forced CFR
+    {
+      const rVfr = computeInterpolationFpsInfo({ fps: 9.89, isCfr: false });
+      ok(rVfr.isVfr === true && rVfr.pillTone === 'vfr' && rVfr.pillText.includes('Est.') && rVfr.pillText.includes('VFR') && rVfr.note.includes('variable'), 'VFR marked as estimated and preserves actual intervals', rVfr.pillText);
+    }
+
+    // 8. Processing-time estimates (verified AMD RDNA-3 references + measured override)
+    {
+      const eNone = estimateInterpolationTime(null);
+      ok(eNone.includes('138 ms') && eNone.includes('508 ms') && eNone.includes('2393 ms'), 'no-meta estimate lists verified AMD RDNA-3 benchmarks', eNone);
+
+      const e360 = estimateInterpolationTime({ displayWidth: 640, displayHeight: 360, totalFrames: 120 });
+      ok(e360.includes('Estimate only') && e360.includes('508 ms') && e360.includes('119') && e360.includes('Not real-time'), '640x360 estimate uses 508 ms ref and 119 pairs', e360);
+
+      const eMeasured = estimateInterpolationTime({ displayWidth: 640, displayHeight: 360, totalFrames: 11 }, 400, '640x360');
+      ok(eMeasured.includes('last measured') && eMeasured.includes('~4.0 s') && eMeasured.includes('400 ms'), 'matching measured lastInferMs overrides reference', eMeasured);
+
+      const eDiffRes = estimateInterpolationTime({ displayWidth: 1280, displayHeight: 720, totalFrames: 11 }, 400, '640x360');
+      ok(eDiffRes.includes('2393 ms') && !eDiffRes.includes('last measured'), 'non-matching measured resolution falls back to nearest reference', eDiffRes);
+
+      const eNoCount = estimateInterpolationTime({ displayWidth: 320, displayHeight: 180, totalFrames: null });
+      ok(eNoCount.includes('unknown') && eNoCount.includes('138 ms'), 'unknown totalFrames does not fabricate total duration', eNoCount);
+    }
+
+    const fails = results.filter((r) => r.status === 'FAIL').length;
+    const skips = results.filter((r) => r.status === 'SKIP').length;
+    summaryEl.textContent = `FINISHED: ${results.length} checks — ${results.length - fails - skips} passed, ${fails} failed, ${skips} skipped.`;
+    summaryEl.className = fails === 0 ? 'pass' : 'fail';
+    console.log(`RESULT: FINAL fails=${fails} skips=${skips}`);
+  } catch (err) {
+    console.error('HARNESS ERROR', err);
+    line('fail', `HARNESS ERROR: ${err.stack}`);
+    summaryEl.textContent = `FINISHED: HARNESS ERROR ${err.message}`;
+    summaryEl.className = 'fail';
+  }
+})();
+</script>
+</html>

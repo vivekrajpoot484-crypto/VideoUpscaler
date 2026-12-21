@@ -1,0 +1,22 @@
+{
+  "model": "rife-v4.9-ensemble.onnx",
+  "description": "RIFE v4.9 frame-interpolation ONNX model (ensemble=True), exported from hzwer/Practical-RIFE v4.9 weights.",
+  "algorithm": "Real-Time Intermediate Flow Estimation for Video Frame Interpolation (Megvii, ECCV 2022)",
+  "weightsLicense": "MIT (hzwer/Practical-RIFE; weights released under the same MIT license as the project)",
+  "onnxExport": "yuvraj108c/rife-onnx (rife49_ensemble_True_scale_1_sim.onnx), mirrored at TensorStack/RIFE (model.onnx) and edgetools/rife (rife49.onnx)",
+  "sourceUrl": "https://huggingface.co/yuvraj108c/rife-onnx/resolve/main/rife49_ensemble_True_scale_1_sim.onnx",
+  "mirrorUrl": "https://huggingface.co/TensorStack/RIFE/resolve/main/model.onnx",
+  "sizeBytes": 21458882,
+  "sha256": "76e4cef9ab42fa7dd4e8f6e4aba47462051e3faa969e4bca6479784fbab0ac6f",
+  "sha256Verified": true,
+  "verificationDateUtc": "2026-12-20T10:55:00Z",
+  "inputs": [
+    { "name": "img0", "dtype": "float32", "dims": [1, 3, "height", "width"] },
+    { "name": "img1", "dtype": "float32", "dims": [1, 3, "height", "width"] },
+    { "name": "timestep", "dtype": "float32", "dims": [1] }
+  ],
+  "outputs": [
+    { "name": "output", "dtype": "float32", "dims": [1, 3, "height", "width"] }
+  ],
+  "notes": "FLOAT32 RGB NCHW, values in [0, 1]. Dynamic spatial dimensions. Ensemble (bidirectional flow averaging) baseline model. Do not replace with an unverified non-ensemble variant."
+}
