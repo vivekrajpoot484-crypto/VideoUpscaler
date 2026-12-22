@@ -6,7 +6,7 @@
 export const SITE_CONFIG = {
   siteName: 'VideoUpscaler',
   tagline: 'Free AI Video Upscaling in Your Browser',
-  siteUrl: 'https://v2-main.videoupscaler.pages.dev',
+  siteUrl: 'https://videoupscaler.pages.dev',
   githubUrl: 'https://github.com/vivekrajpoot484-crypto/VideoUpscaler',
   issuesUrl: 'https://github.com/vivekrajpoot484-crypto/VideoUpscaler/issues',
   modelLicensesUrl: 'https://github.com/vivekrajpoot484-crypto/VideoUpscaler/blob/main/docs/MODEL_LICENSES.md',
