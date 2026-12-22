@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Models – VideoUpscaler Verified WebGPU Registry</title>
+    <meta name="description" content="Browse 12 verified 2× and 4× AI video upscaling models including ModernSpanimationV2, Nomos8k SPAN, OpenProteus, AnimeJaNai, AniSD, and AnimeSR v2." />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://v2-main.videoupscaler.pages.dev/models" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="VideoUpscaler" />
+    <meta property="og:title" content="AI Models – VideoUpscaler Verified WebGPU Registry" />
+    <meta property="og:description" content="Browse 12 verified 2× and 4× AI video upscaling models including ModernSpanimationV2, Nomos8k SPAN, OpenProteus, AnimeJaNai, AniSD, and AnimeSR v2." />
+    <meta property="og:url" content="https://v2-main.videoupscaler.pages.dev/models" />
+    <meta property="og:image" content="https://v2-main.videoupscaler.pages.dev/brand/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AI Models – VideoUpscaler Verified WebGPU Registry" />
+    <meta name="twitter:description" content="Browse 12 verified 2× and 4× AI video upscaling models including ModernSpanimationV2, Nomos8k SPAN, OpenProteus, AnimeJaNai, AniSD, and AnimeSR v2." />
+    <meta name="twitter:image" content="https://v2-main.videoupscaler.pages.dev/brand/og-image.png" />
+    <meta name="theme-color" content="#080808" />
+    <link rel="icon" href="/brand/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/brand/favicon-16x16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/brand/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preload" href="/fonts/Satoshi-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/tokens.css" />
+    <link rel="stylesheet" href="/src/site.css" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://v2-main.videoupscaler.pages.dev/"},{"@type":"ListItem","position":2,"name":"Models","item":"https://v2-main.videoupscaler.pages.dev/models"}]}</script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a href="/" class="brand-link" aria-label="VideoUpscaler home">
+          <img src="/brand/logo-64.webp" alt="VideoUpscaler logo" class="brand-logo" width="28" height="28" />
+          <span class="brand-wordmark">VideoUpscaler</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/">Home</a>
+          <a href="/features">Features</a>
+          <a href="/models" class="active" aria-current="page">Models</a>
+          <a href="/how-it-works">How It Works</a>
+          <a href="/tutorials">Tutorials</a>
+          <a href="/blog">Blog</a>
+        </nav>
+        <div class="header-cta-group">
+          <a href="/donate" class="btn btn-ghost btn-sm">Donate</a>
+          <a href="/app" class="btn btn-primary btn-sm">Start Upscaling</a>
+        </div>
+        <button id="nav-toggle" type="button" class="nav-toggle" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open navigation menu">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="3" y1="7" x2="21" y2="7"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="17" x2="21" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+    <nav id="mobile-menu" class="mobile-menu" aria-label="Mobile navigation">
+      <a href="/">Home</a>
+      <a href="/features">Features</a>
+      <a href="/models" class="active" aria-current="page">Models</a>
+      <a href="/how-it-works">How It Works</a>
+      <a href="/tutorials">Tutorials</a>
+      <a href="/blog">Blog</a>
+      <div class="mobile-cta-row">
+        <a href="/donate" class="btn btn-secondary">Donate</a>
+        <a href="/app" class="btn btn-primary">Start Upscaling</a>
+      </div>
+    </nav>
+    <main id="main-content">
+      
+      <section class="page-hero">
+        <div class="container">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+        <a href="/">Home</a><span class="breadcrumb-sep" aria-hidden="true">/</span><span aria-current="page">Models</span>
+      </nav>
+          <span class="eyebrow">Verified Registry</span>
+          <h1 class="page-title">Supported AI Upscaling Models.</h1>
+          <p class="page-subtitle">Generated directly from the VideoUpscaler model registry. Only models verified for browser WebGPU FP16 execution are listed as available.</p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="filter-toolbar" role="region" aria-label="Filter models">
+            <div class="filter-group">
+              <button type="button" class="filter-btn active" data-model-filter="all" aria-pressed="true">All</button>
+              <button type="button" class="filter-btn" data-model-filter="general" aria-pressed="false">General</button>
+              <button type="button" class="filter-btn" data-model-filter="realistic" aria-pressed="false">Realistic</button>
+              <button type="button" class="filter-btn" data-model-filter="anime" aria-pressed="false">Anime</button>
+              <button type="button" class="filter-btn" data-model-filter="animation" aria-pressed="false">Animation</button>
+              <button type="button" class="filter-btn" data-model-filter="detail-recovery" aria-pressed="false">Detail Recovery</button>
+              <button type="button" class="filter-btn" data-model-filter="2x" aria-pressed="false">2×</button>
+              <button type="button" class="filter-btn" data-model-filter="4x" aria-pressed="false">4×</button>
+            </div>
+            <span id="models-visible-count" class="filter-count">12 of 12 verified models</span>
+          </div>
+
+          <div id="models-directory-grid" class="grid-3">
+            <article class="model-card-site" data-model-card data-category="animation" data-scale="2" data-tags="animation,anime,baseline,fast">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">ModernSpanimationV2</h3>
+                  <div class="model-card-author">by TNTwise</div>
+                </div>
+                <span class="tag tag-accent">2×</span>
+              </div>
+              <p class="card-desc">Verified baseline 2× upscaler for modern digital animation and anime video, trained with compression, blur, and un-sharpening degradations.</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">SPAN</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">Animation</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">820.8 KiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">MIT</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Bundled Baseline</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+            <article class="model-card-site" data-model-card data-category="general" data-scale="4" data-tags="realistic,photo,clean-source,4x">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">4x-SPANkendata</h3>
+                  <div class="model-card-author">by crustaceous-d</div>
+                </div>
+                <span class="tag tag-accent">4×</span>
+              </div>
+              <p class="card-desc">4× realistic and general-purpose upscaler trained on high-quality images with bicubic/CAR downscaling. Best for clean, sharp sources.</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">SPAN</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">General / Realistic</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">856.4 KiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">CC-BY-SA-4.0</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Verified · On-Demand</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+            <article class="model-card-site" data-model-card data-category="general" data-scale="4" data-tags="realistic,high-quality,4x">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">4x-Nomos8k SPAN (Weak)</h3>
+                  <div class="model-card-author">by Philip Hofmann (Phhofm)</div>
+                </div>
+                <span class="tag tag-accent">4×</span>
+              </div>
+              <p class="card-desc">4× realistic photography/video upscaler trained on Nomos8k with light on-the-fly degradations. Best for high-quality live-action sources.</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">SPAN</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">General / Realistic</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">860.2 KiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">CC-BY-4.0</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Verified · On-Demand</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+            <article class="model-card-site" data-model-card data-category="general" data-scale="4" data-tags="realistic,medium-quality,4x">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">4x-Nomos8k SPAN (Medium)</h3>
+                  <div class="model-card-author">by Philip Hofmann (Phhofm)</div>
+                </div>
+                <span class="tag tag-accent">4×</span>
+              </div>
+              <p class="card-desc">4× realistic upscaler trained on Nomos8k with moderate compression/blur degradations. Balanced choice for medium-quality live-action video.</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">SPAN</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">General / Realistic</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">860.2 KiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">CC-BY-4.0</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Verified · On-Demand</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+            <article class="model-card-site" data-model-card data-category="detail-recovery" data-scale="4" data-tags="realistic,low-quality,restoration,4x">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">4x-Nomos8k SPAN (Strong)</h3>
+                  <div class="model-card-author">by Philip Hofmann (Phhofm)</div>
+                </div>
+                <span class="tag tag-accent">4×</span>
+              </div>
+              <p class="card-desc">4× realistic upscaler trained on Nomos8k with heavy degradations. Recovers detail from heavily compressed or noisy low-quality sources.</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">SPAN</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">Detail Recovery</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">860.2 KiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">CC-BY-4.0</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Verified · On-Demand</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+            <article class="model-card-site" data-model-card data-category="general" data-scale="2" data-tags="realistic,hd-input,live-action,2x">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">2x-OpenProteus Compact</h3>
+                  <div class="model-card-author">by Sirosky</div>
+                </div>
+                <span class="tag tag-accent">2×</span>
+              </div>
+              <p class="card-desc">Faithful 2× live-action HD/FHD enhancer trained as an open alternative to Topaz Proteus. Avoids oversharpening on clean film/TV footage.</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">Compact (SRVGGNet)</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">General / Realistic</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">1.16 MiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">CC-BY-NC-4.0</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Verified · On-Demand</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+            <article class="model-card-site" data-model-card data-category="anime" data-scale="2" data-tags="anime,real-time,2x">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">2x-AnimeJaNai V2 Compact</h3>
+                  <div class="model-card-author">by the-database</div>
+                </div>
+                <span class="tag tag-accent">2×</span>
+              </div>
+              <p class="card-desc">Fast 2× anime upscaler tuned to correct inherent softness in 1080p anime while preserving original colors and line art.</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">Compact (SRVGGNet)</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">Anime</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">1.16 MiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">CC-BY-NC-SA-4.0</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Verified · On-Demand</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+            <article class="model-card-site" data-model-card data-category="anime" data-scale="2" data-tags="anime,sharp,hd-input,2x">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">2x-AnimeJaNai HD V3 Sharp1</h3>
+                  <div class="model-card-author">by the-database</div>
+                </div>
+                <span class="tag tag-accent">2×</span>
+              </div>
+              <p class="card-desc">Sharper 2× HD anime Compact model (430k iterations) focused on crisp line reconstruction and clean flat regions.</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">Compact (SRVGGNet)</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">Anime</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">1.16 MiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">CC-BY-NC-SA-4.0</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Verified · On-Demand</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+            <article class="model-card-site" data-model-card data-category="anime" data-scale="2" data-tags="anime,sd-restoration,high-quality,2x">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">2x-AniSD (High Quality)</h3>
+                  <div class="model-card-author">by Sirosky</div>
+                </div>
+                <span class="tag tag-accent">2×</span>
+              </div>
+              <p class="card-desc">Faithful 2× SD digital anime restoration model for higher-quality DVD/WEB sources (handles mild compression, blur, and ringing).</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">SPAN</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">Anime</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">825.7 KiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">CC-BY-NC-4.0</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Verified · On-Demand</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+            <article class="model-card-site" data-model-card data-category="detail-recovery" data-scale="2" data-tags="anime,sd-restoration,medium-quality,decompression,2x">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">2x-AniSD AC (Medium Quality)</h3>
+                  <div class="model-card-author">by Sirosky</div>
+                </div>
+                <span class="tag tag-accent">2×</span>
+              </div>
+              <p class="card-desc">2× SD digital anime restoration model for medium-quality sources with heavier compression artifacts, banding, and haloing.</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">SPAN</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">Detail Recovery</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">825.7 KiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">CC-BY-NC-4.0</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Verified · On-Demand</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+            <article class="model-card-site" data-model-card data-category="detail-recovery" data-scale="2" data-tags="anime,sd-restoration,low-quality,dotcrawl,2x">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">2x-AniSD DC (Low Quality)</h3>
+                  <div class="model-card-author">by Sirosky</div>
+                </div>
+                <span class="tag tag-accent">2×</span>
+              </div>
+              <p class="card-desc">2× SD anime restoration model targeting heavily degraded DVD/dotcrawl/chroma-artifact sources.</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">SPAN</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">Detail Recovery</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">825.7 KiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">CC-BY-NC-4.0</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Verified · On-Demand</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+            <article class="model-card-site" data-model-card data-category="anime" data-scale="4" data-tags="anime,vsr,recurrent,4x">
+              <div class="model-card-header">
+                <div>
+                  <h3 class="model-card-name">AnimeSR v2 (Recurrent VSR)</h3>
+                  <div class="model-card-author">by Tencent ARC Lab</div>
+                </div>
+                <span class="tag tag-accent">4×</span>
+              </div>
+              <p class="card-desc">Multi-frame recurrent 4× anime Video Super-Resolution network propagating hidden latent state across consecutive frames.</p>
+              <div class="model-specs">
+                <div class="model-spec">
+                  <span class="model-spec-label">Architecture</span>
+                  <span class="model-spec-value">AnimeSR (MSRSW)</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Category</span>
+                  <span class="model-spec-value">Anime</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">Model Size (FP16)</span>
+                  <span class="model-spec-value">2.88 MiB</span>
+                </div>
+                <div class="model-spec">
+                  <span class="model-spec-label">License</span>
+                  <span class="model-spec-value">Apache-2.0</span>
+                </div>
+              </div>
+              <div class="model-card-footer">
+                <span class="tag tag-ok">Verified · On-Demand</span>
+                <a href="/app" class="text-link">Use in App →</a>
+              </div>
+            </article>
+          </div>
+
+          <div class="notice-box" style="margin-top: 32px;">
+            <h3>Model Licensing &amp; Attribution</h3>
+            <p>Each model remains licensed by its original author. Models marked <code>CC-BY-NC</code> are for non-commercial use only. See the full <a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler/blob/main/docs/MODEL_LICENSES.md" target="_blank" rel="noopener noreferrer" class="text-link">MODEL_LICENSES.md</a> documentation for attribution and redistribution terms.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="cta-band">
+        <div class="container">
+          <div class="cta-box">
+            <div>
+              <h2 class="cta-title">Ready to Enhance Your Videos?</h2>
+              <p class="cta-sub">Launch the WebGPU upscaler directly in your browser. No uploads, no mandatory account.</p>
+            </div>
+            <div class="hero-actions">
+              <a href="/app" class="btn btn-primary btn-lg">Start Upscaling</a>
+              <a href="/models" class="btn btn-secondary btn-lg">Browse Models</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-brand">
+            <a href="/" class="brand-link">
+              <img src="/brand/logo-64.webp" alt="VideoUpscaler logo" class="brand-logo" width="28" height="28" loading="lazy" />
+              <span class="brand-wordmark">VideoUpscaler</span>
+            </a>
+            <p>AI-powered video upscaling that runs locally in your browser via WebGPU. Your videos never leave your device.</p>
+          </div>
+          <div>
+            <h2 class="footer-col-title">Product</h2>
+            <ul class="footer-links">
+              <li><a href="/features">Features</a></li>
+              <li><a href="/models">Models</a></li>
+              <li><a href="/how-it-works">How It Works</a></li>
+              <li><a href="/tutorials">Tutorials</a></li>
+              <li><a href="/app">Launch App</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2 class="footer-col-title">Resources</h2>
+            <ul class="footer-links">
+              <li><a href="/blog">Blog</a></li>
+              <li><a href="/about">About</a></li>
+              <li><a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler/blob/main/docs/MODEL_LICENSES.md" target="_blank" rel="noopener noreferrer">Model Licenses</a></li>
+              <li><a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2 class="footer-col-title">Support</h2>
+            <ul class="footer-links">
+              <li><a href="/contact">Contact</a></li>
+              <li><a href="mailto:vivekrajpoot484@gmail.com">vivekrajpoot484@gmail.com</a></li>
+              <li><a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler/issues" target="_blank" rel="noopener noreferrer">Report a Bug</a></li>
+              <li><a href="/donate">Donate</a></li>
+              <li><a href="https://ko-fi.com/meuto" target="_blank" rel="noopener noreferrer">Support on Ko-fi</a></li>
+            </ul>
+          </div>
+        </div>
+        <div class="footer-bottom">
+          <span>© 2026 VideoUpscaler · Made by Silen. Videos are processed locally on your device.</span>
+          <div class="footer-legal-links">
+            <a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL-3.0 License</a>
+            <a href="https://github.com/TNTwise/REAL-Video-Enhancer" target="_blank" rel="noopener noreferrer">Based on REAL-Video-Enhancer</a>
+            
+          </div>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="/src/site-ui.js"></script>
+  </body>
+</html>

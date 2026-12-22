@@ -7,11 +7,31 @@ import {
 } from './fp16.js';
 
 export const MODEL_URL = '/models/upscale/2x_ModernSpanimationV2.onnx';
+export const BASELINE_MODEL_ID = '2x-modernspanimation-v2';
+export const BASELINE_MODEL_SPEC = {
+  id: BASELINE_MODEL_ID,
+  displayName: 'ModernSpanimationV2',
+  url: MODEL_URL,
+  downloadUrl: MODEL_URL,
+  scale: 2,
+  architecture: 'SPAN',
+  dtype: 'float16',
+  precision: 'float16',
+  inputName: 'input',
+  outputName: 'output',
+  spatialAlignment: 1,
+  adapter: 'sisr-tiled',
+  requiresShaderF16: true,
+  sha256: 'a6e047eef49ae0ad6652e67faabf70681eb96f564b0c7f7ea11b62e733feeee2',
+};
 const EXPECTED_INPUT_NAME = 'input';
 const EXPECTED_OUTPUT_NAME = 'output';
+const DEFAULT_MAX_CACHED_SESSIONS = 2;
 
 // Serve ORT Web's asyncify WebGPU runtime locally from /ort/ (no CDN dependency).
-ort.env.wasm.wasmPaths = '/ort/';
+// In production, large wasm (>25 MiB) is served from Cloudflare R2 via VITE_ORT_BASE_URL.
+const ortBaseUrl = (import.meta.env?.VITE_ORT_BASE_URL || '').replace(/\/+$/, '');
+ort.env.wasm.wasmPaths = ortBaseUrl ? `${ortBaseUrl}/ort/` : '/ort/';
 ort.env.wasm.numThreads = globalThis.crossOriginIsolated
   ? Math.min(4, navigator.hardwareConcurrency || 1)
   : 1;
@@ -115,38 +135,63 @@ function buildAdapterDiagnostics(adapter) {
   return details;
 }
 
-function fillInputTensorBuffer(buffer, rgba, width, height, layoutMode) {
+function fillInputTensorBuffer(buffer, rgba, width, height, layoutMode, dtype = 'float16') {
   const spatialSize = width * height;
   const inv255 = 1.0 / 255.0;
+  const isF16 = dtype === 'float16';
 
   if (layoutMode === 'NCHW_HW') {
     // Conventional NCHW: [1, 3, H, W]
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const px = y * width + x;
-        const srcIdx = px * 4;
-        writeFloat16(buffer, px, rgba[srcIdx] * inv255);
-        writeFloat16(buffer, spatialSize + px, rgba[srcIdx + 1] * inv255);
-        writeFloat16(buffer, 2 * spatialSize + px, rgba[srcIdx + 2] * inv255);
+    if (isF16) {
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const px = y * width + x;
+          const srcIdx = px * 4;
+          writeFloat16(buffer, px, rgba[srcIdx] * inv255);
+          writeFloat16(buffer, spatialSize + px, rgba[srcIdx + 1] * inv255);
+          writeFloat16(buffer, 2 * spatialSize + px, rgba[srcIdx + 2] * inv255);
+        }
+      }
+    } else {
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const px = y * width + x;
+          const srcIdx = px * 4;
+          buffer[px] = rgba[srcIdx] * inv255;
+          buffer[spatialSize + px] = rgba[srcIdx + 1] * inv255;
+          buffer[2 * spatialSize + px] = rgba[srcIdx + 2] * inv255;
+        }
       }
     }
     return [1, 3, height, width];
   }
 
   // Alternative diagnostic layout: [1, 3, W, H] with transposed spatial axes
-  for (let x = 0; x < width; x += 1) {
-    for (let y = 0; y < height; y += 1) {
-      const dstPx = x * height + y;
-      const srcIdx = (y * width + x) * 4;
-      writeFloat16(buffer, dstPx, rgba[srcIdx] * inv255);
-      writeFloat16(buffer, spatialSize + dstPx, rgba[srcIdx + 1] * inv255);
-      writeFloat16(buffer, 2 * spatialSize + dstPx, rgba[srcIdx + 2] * inv255);
+  if (isF16) {
+    for (let x = 0; x < width; x += 1) {
+      for (let y = 0; y < height; y += 1) {
+        const dstPx = x * height + y;
+        const srcIdx = (y * width + x) * 4;
+        writeFloat16(buffer, dstPx, rgba[srcIdx] * inv255);
+        writeFloat16(buffer, spatialSize + dstPx, rgba[srcIdx + 1] * inv255);
+        writeFloat16(buffer, 2 * spatialSize + dstPx, rgba[srcIdx + 2] * inv255);
+      }
+    }
+  } else {
+    for (let x = 0; x < width; x += 1) {
+      for (let y = 0; y < height; y += 1) {
+        const dstPx = x * height + y;
+        const srcIdx = (y * width + x) * 4;
+        buffer[dstPx] = rgba[srcIdx] * inv255;
+        buffer[spatialSize + dstPx] = rgba[srcIdx + 1] * inv255;
+        buffer[2 * spatialSize + dstPx] = rgba[srcIdx + 2] * inv255;
+      }
     }
   }
   return [1, 3, width, height];
 }
 
-function decodeOutputTensorToRgba(outputData, outDims) {
+function decodeOutputTensorToRgba(outputData, outDims, dtype = 'float16') {
   const [n, c, outH, outW] = outDims;
   if (n !== 1 || c !== 3) {
     throw new Error(`Unexpected output batch/channels: [${outDims.join(', ')}] (expected [1, 3, *, *]).`);
@@ -154,6 +199,7 @@ function decodeOutputTensorToRgba(outputData, outDims) {
 
   const spatialSize = outH * outW;
   const rgba = new Uint8ClampedArray(spatialSize * 4);
+  const isF16 = dtype === 'float16';
 
   let minVal = Infinity;
   let maxVal = -Infinity;
@@ -162,7 +208,7 @@ function decodeOutputTensorToRgba(outputData, outDims) {
 
   const totalElements = 3 * spatialSize;
   for (let i = 0; i < totalElements; i += 1) {
-    const v = readFloat16(outputData, i);
+    const v = isF16 ? readFloat16(outputData, i) : outputData[i];
     if (Number.isNaN(v)) {
       nanCount += 1;
     } else if (!Number.isFinite(v)) {
@@ -176,9 +222,9 @@ function decodeOutputTensorToRgba(outputData, outDims) {
   for (let y = 0; y < outH; y += 1) {
     for (let x = 0; x < outW; x += 1) {
       const px = y * outW + x;
-      const rRaw = readFloat16(outputData, px);
-      const gRaw = readFloat16(outputData, spatialSize + px);
-      const bRaw = readFloat16(outputData, 2 * spatialSize + px);
+      const rRaw = isF16 ? readFloat16(outputData, px) : outputData[px];
+      const gRaw = isF16 ? readFloat16(outputData, spatialSize + px) : outputData[spatialSize + px];
+      const bRaw = isF16 ? readFloat16(outputData, 2 * spatialSize + px) : outputData[2 * spatialSize + px];
 
       const r = Number.isFinite(rRaw) ? Math.min(1, Math.max(0, rRaw)) : 0;
       const g = Number.isFinite(gRaw) ? Math.min(1, Math.max(0, gRaw)) : 0;
@@ -195,35 +241,84 @@ function decodeOutputTensorToRgba(outputData, outDims) {
   return { rgba, width: outW, height: outH, minVal, maxVal, nanCount, infCount };
 }
 
+function normalizeModelSpec(spec) {
+  if (!spec) return { ...BASELINE_MODEL_SPEC };
+  const dtype = spec.dtype || spec.precision || 'float16';
+  return {
+    ...BASELINE_MODEL_SPEC,
+    ...spec,
+    id: spec.id || BASELINE_MODEL_ID,
+    displayName: spec.displayName || spec.id || 'Model',
+    url: spec.url || spec.downloadUrl || MODEL_URL,
+    downloadUrl: spec.downloadUrl || spec.url || MODEL_URL,
+    scale: Number(spec.scale) || 2,
+    dtype,
+    precision: dtype,
+    requiresShaderF16: typeof spec.requiresShaderF16 === 'boolean' ? spec.requiresShaderF16 : dtype === 'float16',
+    spatialAlignment: Number(spec.spatialAlignment) || 1,
+    adapter: spec.adapter || 'sisr-tiled',
+    inputName: spec.inputName || (spec.inputs?.[0]?.name ?? EXPECTED_INPUT_NAME),
+    outputName: spec.outputName || (spec.outputs?.[0]?.name ?? EXPECTED_OUTPUT_NAME),
+  };
+}
+
+function buildSessionCacheKey(modelSpec, cfg) {
+  return [
+    modelSpec.id,
+    modelSpec.dtype,
+    cfg.powerPreference,
+    cfg.preferredLayout,
+    cfg.validationMode,
+    cfg.outputLocation,
+  ].join('|');
+}
+
 /**
  * Shared single-session WebGPU ONNX Runtime engine used by both the Phase 1
  * single-image test and the Phase 2A video frame preview pipeline.
  */
-export function createUpscaleEngine({ onLog = () => {} } = {}) {
+export function createUpscaleEngine({ onLog = () => {}, maxCachedSessions = DEFAULT_MAX_CACHED_SESSIONS } = {}) {
   const listeners = new Set();
 
   // Reused offscreen canvas for VideoFrame -> RGBA extraction.
   const frameScratchCanvas = document.createElement('canvas');
   const frameScratchCtx = frameScratchCanvas.getContext('2d', { willReadFrequently: true });
 
-  // Single reusable FP16 input buffer (safe because inferenceChain serializes calls).
+  // Reusable input buffers keyed by dtype (safe because inferenceChain serializes calls).
   // Reallocated only when the element count changes; never retained above 16M elems.
-  let reusableInputBuffer = null;
+  let reusableF16Buffer = null;
+  let reusableF32Buffer = null;
   const MAX_REUSABLE_INPUT_ELEMS = 3 * 2048 * 2048;
 
-  function acquireInputBuffer(length) {
-    if (length <= MAX_REUSABLE_INPUT_ELEMS && reusableInputBuffer && reusableInputBuffer.length === length) {
-      return reusableInputBuffer;
+  // Bounded LRU WebGPU session cache to make switching between models instant without
+  // exhausting GPU VRAM.
+  const sessionCache = new Map(); // cacheKey -> { session, modelSpec, sessionConfig, modelBytes, modelLoadMs, sessionInitMs, inputNames, outputNames, inputName, outputName }
+  let activeCacheKey = null;
+
+  function acquireInputBuffer(length, dtype = 'float16') {
+    if (dtype === 'float32') {
+      if (length <= MAX_REUSABLE_INPUT_ELEMS && reusableF32Buffer && reusableF32Buffer.length === length) {
+        return reusableF32Buffer;
+      }
+      const buf = new Float32Array(length);
+      if (length <= MAX_REUSABLE_INPUT_ELEMS) {
+        reusableF32Buffer = buf;
+      }
+      return buf;
+    }
+    if (length <= MAX_REUSABLE_INPUT_ELEMS && reusableF16Buffer && reusableF16Buffer.length === length) {
+      return reusableF16Buffer;
     }
     const buf = createFloat16Buffer(length);
     if (length <= MAX_REUSABLE_INPUT_ELEMS) {
-      reusableInputBuffer = buf;
+      reusableF16Buffer = buf;
     }
     return buf;
   }
 
   function releaseScratchBuffers() {
-    reusableInputBuffer = null;
+    reusableF16Buffer = null;
+    reusableF32Buffer = null;
     frameScratchCanvas.width = 0;
     frameScratchCanvas.height = 0;
   }
@@ -253,6 +348,7 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
     modelBuffer: null,
     modelBytes: 0,
     modelLoadMs: null,
+    activeModel: { ...BASELINE_MODEL_SPEC },
     session: null,
     sessionLoading: false,
     sessionInitMs: null,
@@ -261,6 +357,7 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
     outputName: EXPECTED_OUTPUT_NAME,
     inputNames: [],
     outputNames: [],
+    cachedSessionIds: [],
     runCount: 0,
     lastInferMs: null,
     probeError: null, // { title, message, err }
@@ -275,7 +372,15 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
   }
 
   function getState() {
-    return { ...state };
+    return {
+      ...state,
+      activeModel: state.activeModel ? { ...state.activeModel } : null,
+      cachedSessionIds: Array.from(sessionCache.values()).map((e) => e.modelSpec.id),
+    };
+  }
+
+  function getActiveModel() {
+    return state.activeModel ? { ...state.activeModel } : null;
   }
 
   function subscribe(fn) {
@@ -285,19 +390,20 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
 
   function extractOrtErrorHint(err) {
     const text = String(err?.message || err || '');
-    if (!state.hasShaderF16) {
+    const m = state.activeModel || BASELINE_MODEL_SPEC;
+    if (m.requiresShaderF16 && !state.hasShaderF16) {
       return (
-        'The WebGPU adapter does not advertise shader-f16, and this model uses FLOAT16 input, output, ' +
-        'and all 52 initializers. No CPU/WASM fallback was used.'
+        `The WebGPU adapter does not advertise shader-f16, and "${m.displayName}" requires FLOAT16 WebGPU execution. ` +
+        'Select an FP32 model or use a shader-f16 capable adapter. No CPU/WASM fallback was used.'
       );
     }
     if (/float16|shader-f16|f16/i.test(text)) {
-      return 'ONNX Runtime reported an FP16 / shader-f16 error on WebGPU. No CPU/WASM fallback was used.';
+      return `ONNX Runtime reported an FP16 / shader-f16 error on WebGPU while running "${m.displayName}". No CPU/WASM fallback was used.`;
     }
     if (/out of memory|oom|device lost|allocation|createbuffer|maxbuffer|storagebuffer|failed to allocate/i.test(text)) {
       return (
         'GPU or browser memory limit exceeded during WebGPU inference. ' +
-        'Try enabling tiled mode, lowering the tile size (e.g., 128×128), or testing a smaller resolution. ' +
+        'Try enabling tiled mode, lowering the tile size (e.g., 128×128), or switching to a lighter 2× model. ' +
         'No CPU/WASM fallback was attempted.'
       );
     }
@@ -388,9 +494,25 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
   let firstSessionCreated = false;
 
   async function releaseSession() {
+    if (activeCacheKey && sessionCache.has(activeCacheKey)) {
+      const entry = sessionCache.get(activeCacheKey);
+      sessionCache.delete(activeCacheKey);
+      activeCacheKey = null;
+      state.session = null;
+      try {
+        await entry.session.release?.();
+      } catch (err) {
+        onLog(`Note releasing session: ${err.message}`);
+      }
+      state.runCount = 0;
+      state.lastInferMs = null;
+      emit();
+      return;
+    }
     if (state.session) {
       const s = state.session;
       state.session = null;
+      activeCacheKey = null;
       try {
         await s.release?.();
       } catch (err) {
@@ -402,7 +524,67 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
     }
   }
 
+  async function releaseAllSessions() {
+    const entries = Array.from(sessionCache.values());
+    sessionCache.clear();
+    activeCacheKey = null;
+    state.session = null;
+    state.modelBuffer = null;
+    for (const entry of entries) {
+      try {
+        await entry.session.release?.();
+      } catch (err) {
+        onLog(`Note releasing cached session (${entry.modelSpec.id}): ${err.message}`);
+      }
+    }
+    state.runCount = 0;
+    state.lastInferMs = null;
+    emit();
+  }
+
+  async function evictCacheIfNeeded(keepKey) {
+    while (sessionCache.size >= Math.max(1, maxCachedSessions)) {
+      let evictKey = null;
+      for (const k of sessionCache.keys()) {
+        if (k !== keepKey) {
+          evictKey = k;
+          break;
+        }
+      }
+      if (!evictKey) break;
+      const evicted = sessionCache.get(evictKey);
+      sessionCache.delete(evictKey);
+      try {
+        await evicted.session.release?.();
+        onLog(`Evicted cached WebGPU session: ${evicted.modelSpec.id}`);
+      } catch (err) {
+        onLog(`Note evicting cached session (${evicted.modelSpec.id}): ${err.message}`);
+      }
+    }
+  }
+
+  function activateCacheEntry(cacheKey, entry) {
+    // Refresh LRU order.
+    sessionCache.delete(cacheKey);
+    sessionCache.set(cacheKey, entry);
+    activeCacheKey = cacheKey;
+    sessionConfig = { ...entry.sessionConfig };
+    state.session = entry.session;
+    state.activeModel = { ...entry.modelSpec };
+    state.sessionConfig = { ...entry.sessionConfig };
+    state.modelBytes = entry.modelBytes;
+    state.modelLoadMs = entry.modelLoadMs;
+    state.sessionInitMs = entry.sessionInitMs;
+    state.inputNames = [...entry.inputNames];
+    state.outputNames = [...entry.outputNames];
+    state.inputName = entry.inputName;
+    state.outputName = entry.outputName;
+    state.runCount = 0;
+    state.lastInferMs = null;
+  }
+
   async function loadModel(options = {}) {
+    const modelSpec = normalizeModelSpec(options.modelSpec || state.activeModel || BASELINE_MODEL_SPEC);
     const requestedConfig = {
       powerPreference: options.powerPreference ?? sessionConfig.powerPreference,
       validationMode: options.validationMode ?? sessionConfig.validationMode,
@@ -410,26 +592,47 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
       outputLocation: options.outputLocation ?? sessionConfig.outputLocation,
     };
     const forceReload = Boolean(options.forceReload);
+    const providedBuffer = options.modelBuffer || null;
+    const cacheKey = buildSessionCacheKey(modelSpec, requestedConfig);
 
     if (!state.webgpuSupported || !state.adapter) {
       throw new Error('WebGPU adapter is unavailable. Strict WebGPU mode forbids switching to CPU or WASM.');
     }
 
-    const configChanged =
-      requestedConfig.powerPreference !== sessionConfig.powerPreference ||
-      requestedConfig.validationMode !== sessionConfig.validationMode ||
-      requestedConfig.preferredLayout !== sessionConfig.preferredLayout ||
-      requestedConfig.outputLocation !== sessionConfig.outputLocation;
+    if (modelSpec.requiresShaderF16 && !state.hasShaderF16) {
+      throw new Error(
+        `Model "${modelSpec.displayName}" requires WebGPU shader-f16, which this adapter does not expose. Choose an FP32 model or compatible GPU.`
+      );
+    }
 
-    if (state.session && !forceReload && !configChanged) {
-      onLog('Session already loaded; reusing existing WebGPU InferenceSession.');
+    if (state.session && !forceReload && activeCacheKey === cacheKey) {
+      onLog(`Session already loaded for ${modelSpec.displayName}; reusing active WebGPU InferenceSession.`);
       return {
+        modelId: modelSpec.id,
         modelBytes: state.modelBytes,
         modelLoadMs: state.modelLoadMs,
         sessionInitMs: state.sessionInitMs,
         inputNames: state.inputNames,
         outputNames: state.outputNames,
         reused: true,
+        cached: true,
+      };
+    }
+
+    if (!forceReload && sessionCache.has(cacheKey)) {
+      const entry = sessionCache.get(cacheKey);
+      activateCacheEntry(cacheKey, entry);
+      onLog(`Switched to cached WebGPU session for ${modelSpec.displayName} (${modelSpec.scale}× · ${modelSpec.dtype}).`);
+      emit();
+      return {
+        modelId: modelSpec.id,
+        modelBytes: entry.modelBytes,
+        modelLoadMs: entry.modelLoadMs,
+        sessionInitMs: entry.sessionInitMs,
+        inputNames: entry.inputNames,
+        outputNames: entry.outputNames,
+        reused: true,
+        cached: true,
       };
     }
 
@@ -442,8 +645,16 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
 
     loadPromise = (async () => {
       try {
-        if (state.session && (forceReload || configChanged)) {
-          await releaseSession();
+        if (forceReload && sessionCache.has(cacheKey)) {
+          const old = sessionCache.get(cacheKey);
+          sessionCache.delete(cacheKey);
+          if (activeCacheKey === cacheKey) {
+            state.session = null;
+            activeCacheKey = null;
+          }
+          try {
+            await old.session.release?.();
+          } catch {}
         }
 
         if (requestedConfig.powerPreference !== state.requestedPowerPreference) {
@@ -459,22 +670,28 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
           ort.env.webgpu.powerPreference = requestedConfig.powerPreference;
         }
 
-        if (!state.modelBuffer) {
-          onLog(`Fetching model from ${MODEL_URL} ...`);
-          const tLoad0 = performance.now();
-          const response = await fetch(MODEL_URL, { cache: 'no-store' });
-          if (!response.ok) {
-            throw new Error(`HTTP ${response.status} ${response.statusText} fetching ${MODEL_URL}`);
+        let bufferToLoad = providedBuffer;
+        let modelLoadMs = 0;
+        if (!bufferToLoad) {
+          if (state.modelBuffer && state.activeModel?.id === modelSpec.id && state.activeModel?.dtype === modelSpec.dtype && !forceReload) {
+            bufferToLoad = state.modelBuffer;
+            modelLoadMs = state.modelLoadMs || 0;
+          } else {
+            onLog(`Fetching model "${modelSpec.displayName}" from ${modelSpec.url} ...`);
+            const tLoad0 = performance.now();
+            const response = await fetch(modelSpec.url, { cache: 'no-store' });
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status} ${response.statusText} fetching ${modelSpec.url}`);
+            }
+            bufferToLoad = await response.arrayBuffer();
+            modelLoadMs = performance.now() - tLoad0;
+            onLog(
+              `Model downloaded: ${bufferToLoad.byteLength.toLocaleString()} bytes (${(bufferToLoad.byteLength / 1024).toFixed(1)} KiB) in ${modelLoadMs.toFixed(2)} ms`
+            );
           }
-          const buffer = await response.arrayBuffer();
-          const tLoad1 = performance.now();
-          state.modelBuffer = buffer;
-          state.modelBytes = buffer.byteLength;
-          state.modelLoadMs = tLoad1 - tLoad0;
-          onLog(
-            `Model downloaded: ${state.modelBytes.toLocaleString()} bytes (${(state.modelBytes / 1024).toFixed(1)} KiB) in ${state.modelLoadMs.toFixed(2)} ms`
-          );
         }
+
+        await evictCacheIfNeeded(cacheKey);
 
         const epConfig = {
           name: 'webgpu',
@@ -490,10 +707,10 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
         }
 
         onLog(
-          `Creating InferenceSession with webgpu (pref=${requestedConfig.powerPreference}, layout=${requestedConfig.preferredLayout}, validation=${requestedConfig.validationMode}, out=${requestedConfig.outputLocation}) ...`
+          `Creating InferenceSession for "${modelSpec.displayName}" (${modelSpec.scale}× ${modelSpec.architecture} ${modelSpec.dtype}) | pref=${requestedConfig.powerPreference}, layout=${requestedConfig.preferredLayout}, validation=${requestedConfig.validationMode}, out=${requestedConfig.outputLocation} ...`
         );
         const tInit0 = performance.now();
-        const session = await ort.InferenceSession.create(state.modelBuffer.slice(0), sOpts);
+        const session = await ort.InferenceSession.create(bufferToLoad.slice(0), sOpts);
         const tInit1 = performance.now();
         firstSessionCreated = true;
 
@@ -513,17 +730,31 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
           state.ortDeviceDetails = buildOrtDeviceDiagnostics(ortDevice);
         }
 
-        sessionConfig = { ...requestedConfig };
-        state.session = session;
-        state.sessionConfig = { ...requestedConfig };
-        state.sessionInitMs = tInit1 - tInit0;
-        state.inputNames = Array.from(session.inputNames);
-        state.outputNames = Array.from(session.outputNames);
-        state.inputName = session.inputNames[0] || EXPECTED_INPUT_NAME;
-        state.outputName = session.outputNames[0] || EXPECTED_OUTPUT_NAME;
+        const inputNames = Array.from(session.inputNames);
+        const outputNames = Array.from(session.outputNames);
+        const resolvedInName = inputNames.includes(modelSpec.inputName) ? modelSpec.inputName : (inputNames[0] || EXPECTED_INPUT_NAME);
+        const resolvedOutName = outputNames.includes(modelSpec.outputName) ? modelSpec.outputName : (outputNames[0] || EXPECTED_OUTPUT_NAME);
+
+        // Keep only baseline buffer reference in state.modelBuffer (avoid pinning large optional buffers in RAM; IndexedDB holds them).
+        state.modelBuffer = modelSpec.id === BASELINE_MODEL_ID ? bufferToLoad : null;
+
+        const cacheEntry = {
+          session,
+          modelSpec: { ...modelSpec, inputName: resolvedInName, outputName: resolvedOutName },
+          sessionConfig: { ...requestedConfig },
+          modelBytes: bufferToLoad.byteLength,
+          modelLoadMs,
+          sessionInitMs: tInit1 - tInit0,
+          inputNames,
+          outputNames,
+          inputName: resolvedInName,
+          outputName: resolvedOutName,
+        };
+        sessionCache.set(cacheKey, cacheEntry);
+        activateCacheEntry(cacheKey, cacheEntry);
 
         onLog(
-          `Session initialized in ${state.sessionInitMs.toFixed(2)} ms | inputs=[${state.inputNames.join(', ')}] outputs=[${state.outputNames.join(', ')}]`
+          `Session initialized in ${cacheEntry.sessionInitMs.toFixed(2)} ms | model=${modelSpec.id} | inputs=[${inputNames.join(', ')}] outputs=[${outputNames.join(', ')}]`
         );
         if (session.inputMetadata) {
           onLog(`Input metadata: ${JSON.stringify(session.inputMetadata)}`);
@@ -533,12 +764,14 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
         }
 
         return {
-          modelBytes: state.modelBytes,
-          modelLoadMs: state.modelLoadMs,
-          sessionInitMs: state.sessionInitMs,
-          inputNames: state.inputNames,
-          outputNames: state.outputNames,
+          modelId: modelSpec.id,
+          modelBytes: cacheEntry.modelBytes,
+          modelLoadMs: cacheEntry.modelLoadMs,
+          sessionInitMs: cacheEntry.sessionInitMs,
+          inputNames,
+          outputNames,
           reused: false,
+          cached: false,
         };
       } finally {
         state.sessionLoading = false;
@@ -562,21 +795,22 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
    * Avoiding an intermediate RGBA allocation lets tiled reconstruction blend
    * raw float16 outputs directly in float32 precision with minimal memory churn.
    */
-  function runWithRawOutput({ rgba, width, height, layoutMode = 'NCHW_HW', onOutput }) {
+  function runWithRawOutput({ rgba, width, height, layoutMode = 'NCHW_HW', dtype: overrideDtype = null, onOutput }) {
     const task = async () => {
       if (!state.session) {
         throw new Error('Model session is not loaded. Load the WebGPU model first.');
       }
 
+      const dtype = overrideDtype || state.activeModel?.dtype || 'float16';
       let inputTensor = null;
       let outputTensor = null;
       try {
         const sessionReused = state.runCount > 0;
         const tp0 = performance.now();
-        const inputBuf = acquireInputBuffer(3 * width * height);
-        const inDims = fillInputTensorBuffer(inputBuf, rgba, width, height, layoutMode);
+        const inputBuf = acquireInputBuffer(3 * width * height, dtype);
+        const inDims = fillInputTensorBuffer(inputBuf, rgba, width, height, layoutMode, dtype);
         const tp1 = performance.now();
-        inputTensor = new ort.Tensor('float16', inputBuf, inDims);
+        inputTensor = new ort.Tensor(dtype, inputBuf, inDims);
         const tt1 = performance.now();
         const inType = inputTensor.type;
 
@@ -595,8 +829,8 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
 
         const outDims = Array.from(outputTensor.dims);
         const outType = outputTensor.type;
-        if (outType !== 'float16') {
-          throw new Error(`Expected output tensor dtype "float16", got "${outType}".`);
+        if (outType !== 'float16' && outType !== 'float32') {
+          throw new Error(`Unsupported output tensor dtype "${outType}" (expected float16 or float32).`);
         }
 
         const tr0 = performance.now();
@@ -612,6 +846,7 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
           outDims,
           inType,
           outType,
+          scale: state.activeModel?.scale || 2,
           inferMs,
           runCount: state.runCount,
           sessionReused,
@@ -636,6 +871,74 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
   }
 
   /**
+   * Run a serialized multi-input / multi-output WebGPU session call (e.g. for
+   * recurrent Video Super-Resolution adapters such as AnimeSR v2).
+   * Disposes all created input and output tensors before returning.
+   */
+  function runCustomSession({ feeds, outputNames = null, onOutputs }) {
+    const task = async () => {
+      if (!state.session) {
+        throw new Error('Model session is not loaded. Load the WebGPU model first.');
+      }
+
+      const inTensors = [];
+      let results = null;
+      const outDataMap = {};
+      try {
+        const feedMap = {};
+        for (const f of feeds) {
+          const tensor = new ort.Tensor(f.dtype || state.activeModel?.dtype || 'float16', f.data, f.dims);
+          inTensors.push(tensor);
+          feedMap[f.name] = tensor;
+        }
+
+        const t0 = performance.now();
+        results = await state.session.run(feedMap);
+        const inferMs = performance.now() - t0;
+
+        const targetNames = outputNames || state.outputNames;
+        const tr0 = performance.now();
+        for (const name of targetNames) {
+          const t = results[name];
+          if (!t) {
+            throw new Error(`Missing expected output "${name}". Returned: [${Object.keys(results).join(', ')}]`);
+          }
+          outDataMap[name] = {
+            data: await t.getData(),
+            dims: Array.from(t.dims),
+            type: t.type,
+          };
+        }
+        const readbackMs = performance.now() - tr0;
+
+        state.runCount += 1;
+        state.lastInferMs = inferMs;
+        emit();
+
+        return onOutputs(outDataMap, {
+          inferMs,
+          readbackMs,
+          runCount: state.runCount,
+          scale: state.activeModel?.scale || 4,
+        });
+      } finally {
+        for (const t of inTensors) {
+          t?.dispose?.();
+        }
+        if (results) {
+          for (const key of Object.keys(results)) {
+            results[key]?.dispose?.();
+          }
+        }
+      }
+    };
+
+    const next = state.inferenceChain.then(task, task);
+    state.inferenceChain = next.catch(() => {});
+    return next;
+  }
+
+  /**
    * Run serialized single-frame inference on the shared WebGPU session.
    * Serializing prevents concurrent ORT session.run() collisions when both
    * tabs exist in the same page.
@@ -647,7 +950,7 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
       height,
       layoutMode,
       onOutput(outputData, meta) {
-        const decoded = decodeOutputTensorToRgba(outputData, meta.outDims);
+        const decoded = decodeOutputTensorToRgba(outputData, meta.outDims, meta.outType);
         return {
           rgba: decoded.rgba,
           width: decoded.width,
@@ -710,7 +1013,7 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
    * `outputLocation: 'gpu-buffer'` so outputs stay on GPU until the caller runs
    * its own blend/pack compute shaders.
    */
-  function runWithGpuBuffer({ inputBuffer, width, height, onGpuOutput }) {
+  function runWithGpuBuffer({ inputBuffer, width, height, dtype: overrideDtype = null, onGpuOutput }) {
     const task = async () => {
       if (!state.session) {
         throw new Error('Model session is not loaded. Load the WebGPU model first.');
@@ -719,12 +1022,13 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
         throw new Error('Shared session must be initialized with outputLocation: "gpu-buffer" for GPU-side tiled pipeline.');
       }
 
+      const dtype = overrideDtype || state.activeModel?.dtype || 'float16';
       let inputTensor = null;
       let outputTensor = null;
       try {
         const tt0 = performance.now();
         inputTensor = ort.Tensor.fromGpuBuffer(inputBuffer, {
-          dataType: 'float16',
+          dataType: dtype,
           dims: [1, 3, height, width],
         });
         const tt1 = performance.now();
@@ -749,8 +1053,9 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
         return await onGpuOutput(outputTensor.gpuBuffer, {
           inDims: [1, 3, height, width],
           outDims,
-          inType: 'float16',
+          inType: dtype,
           outType: outputTensor.type,
+          scale: state.activeModel?.scale || 2,
           inferMs: t1 - t0,
           tensorCreateMs: tt1 - tt0,
           runCount: state.runCount,
@@ -770,8 +1075,11 @@ export function createUpscaleEngine({ onLog = () => {} } = {}) {
     probeWebGPU,
     loadModel,
     releaseSession,
+    releaseAllSessions,
+    getActiveModel,
     getGpuDevice,
     runWithRawOutput,
+    runCustomSession,
     runWithGpuBuffer,
     upscaleRgba,
     extractVideoFrameRgba,

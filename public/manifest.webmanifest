@@ -1,0 +1,21 @@
+{
+  "name": "VideoUpscaler",
+  "short_name": "VideoUpscaler",
+  "description": "Free local browser-based AI video upscaling powered by WebGPU.",
+  "start_url": "/app",
+  "display": "standalone",
+  "background_color": "#080808",
+  "theme_color": "#080808",
+  "icons": [
+    {
+      "src": "/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/brand/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

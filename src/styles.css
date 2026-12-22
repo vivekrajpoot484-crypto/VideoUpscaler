@@ -1,19 +1,22 @@
+@import './tokens.css';
+
+/* VideoUpscaler App Workspace Styles — Red & Black Pro Theme */
 :root {
   --bg: #080808;
   --bg-secondary: #101010;
-  --panel: #141414;
-  --panel-hover: #1c1c1c;
+  --panel: #151515;
+  --panel-hover: #1d1d1d;
   --border: #292929;
   --border-strong: #404040;
-  --accent: #2878FF;
-  --accent-hover: #3d86ff;
+  --accent: #E53935;
+  --accent-hover: #FF4545;
   --text: #FFFFFF;
   --text-secondary: #999999;
   --ok: #22c55e;
   --warn: #eab308;
-  --err: #ef4444;
+  --err: #FF4545;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sans: 'Satoshi', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 *,
@@ -78,6 +81,86 @@ body {
   align-items: center;
   gap: 12px;
   min-width: 0;
+}
+
+.app-brand-logo {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.app-nav-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 24px;
+  background-color: var(--bg);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.app-nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  color: var(--text);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.025em;
+  flex-shrink: 0;
+}
+
+.app-nav-brand img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.app-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.app-nav-links a {
+  text-decoration: none;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.app-nav-links a:hover,
+.app-nav-links a.active {
+  color: var(--text);
+}
+
+.app-nav-links a.active {
+  color: var(--accent-hover);
+}
+
+.app-footer-strip {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.app-footer-strip a {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.app-footer-strip a:hover {
+  color: var(--accent-hover);
 }
 
 .brand-mark {
@@ -608,7 +691,7 @@ input:focus-visible,
 .drop-zone:hover,
 .drop-zone.drag-over {
   border-color: var(--accent);
-  background-color: #0e1420;
+  background-color: #190d0d;
 }
 
 .drop-icon {
@@ -961,6 +1044,14 @@ input:focus-visible,
   white-space: nowrap;
 }
 
+.model-meta-line {
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .model-status {
   font-family: var(--mono);
   font-size: 11px;
@@ -1109,6 +1200,200 @@ input:focus-visible,
   word-break: break-word;
 }
 
+/* Model Browser Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background-color: rgba(0, 0, 0, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal-dialog {
+  width: 100%;
+  max-width: 1040px;
+  max-height: 88vh;
+  background-color: var(--panel);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background-color: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background-color: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.filter-chip {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 28px;
+  padding: 0 10px;
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.filter-chip:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.filter-chip.active {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.modal-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.modal-body {
+  padding: 16px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.model-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.model-card {
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.model-card.active-model {
+  border-color: var(--accent);
+}
+
+.model-card.unsupported-model {
+  opacity: 0.72;
+}
+
+.model-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.model-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.model-scale-tag {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  background-color: var(--panel);
+  border: 1px solid var(--border-strong);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.model-card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-card-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.model-card-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.model-card-attr {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.model-card-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.model-card-error {
+  font-size: 11px;
+  color: var(--err);
+  line-height: 1.35;
+}
+
+.model-card-note {
+  font-size: 11px;
+  color: var(--warn);
+  line-height: 1.35;
+}
+
+.model-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
 /* Responsive */
 @media (max-width: 900px) {
   .workspace {
@@ -1117,6 +1402,10 @@ input:focus-visible,
 
   .advanced-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .model-grid {
+    grid-template-columns: 1fr;
   }
 }
 

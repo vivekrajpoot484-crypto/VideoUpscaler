@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>What Is AI Video Upscaling? How It Works Explained</title>
+    <meta name="description" content="A clear overview of how AI super-resolution models differ from traditional bicubic resizing, what they do well, and what their limits are." />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://v2-main.videoupscaler.pages.dev/blog/what-is-ai-video-upscaling" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="VideoUpscaler" />
+    <meta property="og:title" content="What Is AI Video Upscaling? How It Works Explained" />
+    <meta property="og:description" content="A clear overview of how AI super-resolution models differ from traditional bicubic resizing, what they do well, and what their limits are." />
+    <meta property="og:url" content="https://v2-main.videoupscaler.pages.dev/blog/what-is-ai-video-upscaling" />
+    <meta property="og:image" content="https://v2-main.videoupscaler.pages.dev/images/compare-live-after.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="What Is AI Video Upscaling? How It Works Explained" />
+    <meta name="twitter:description" content="A clear overview of how AI super-resolution models differ from traditional bicubic resizing, what they do well, and what their limits are." />
+    <meta name="twitter:image" content="https://v2-main.videoupscaler.pages.dev/images/compare-live-after.webp" />
+    <meta name="theme-color" content="#080808" />
+    <link rel="icon" href="/brand/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/brand/favicon-16x16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/brand/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preload" href="/fonts/Satoshi-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/tokens.css" />
+    <link rel="stylesheet" href="/src/site.css" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://v2-main.videoupscaler.pages.dev/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://v2-main.videoupscaler.pages.dev/blog"},{"@type":"ListItem","position":3,"name":"What Is AI Video Upscaling?","item":"https://v2-main.videoupscaler.pages.dev/blog/what-is-ai-video-upscaling"}]}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"What Is AI Video Upscaling?","description":"A clear overview of how AI super-resolution models differ from traditional bicubic resizing, what they do well, and what their limits are.","image":"https://v2-main.videoupscaler.pages.dev/images/compare-live-after.webp","datePublished":"2026-12-22","dateModified":"2026-12-22","author":{"@type":"Person","name":"Silen"},"publisher":{"@type":"Organization","name":"VideoUpscaler","url":"https://v2-main.videoupscaler.pages.dev/"},"mainEntityOfPage":"https://v2-main.videoupscaler.pages.dev/blog/what-is-ai-video-upscaling"}</script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a href="/" class="brand-link" aria-label="VideoUpscaler home">
+          <img src="/brand/logo-64.webp" alt="VideoUpscaler logo" class="brand-logo" width="28" height="28" />
+          <span class="brand-wordmark">VideoUpscaler</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/">Home</a>
+          <a href="/features">Features</a>
+          <a href="/models">Models</a>
+          <a href="/how-it-works">How It Works</a>
+          <a href="/tutorials">Tutorials</a>
+          <a href="/blog" class="active" aria-current="page">Blog</a>
+        </nav>
+        <div class="header-cta-group">
+          <a href="/donate" class="btn btn-ghost btn-sm">Donate</a>
+          <a href="/app" class="btn btn-primary btn-sm">Start Upscaling</a>
+        </div>
+        <button id="nav-toggle" type="button" class="nav-toggle" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open navigation menu">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="3" y1="7" x2="21" y2="7"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="17" x2="21" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+    <nav id="mobile-menu" class="mobile-menu" aria-label="Mobile navigation">
+      <a href="/">Home</a>
+      <a href="/features">Features</a>
+      <a href="/models">Models</a>
+      <a href="/how-it-works">How It Works</a>
+      <a href="/tutorials">Tutorials</a>
+      <a href="/blog" class="active" aria-current="page">Blog</a>
+      <div class="mobile-cta-row">
+        <a href="/donate" class="btn btn-secondary">Donate</a>
+        <a href="/app" class="btn btn-primary">Start Upscaling</a>
+      </div>
+    </nav>
+    <main id="main-content">
+      
+      <section class="page-hero">
+        <div class="container">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+        <a href="/">Home</a><span class="breadcrumb-sep" aria-hidden="true">/</span><a href="/blog">Blog</a><span class="breadcrumb-sep" aria-hidden="true">/</span><span aria-current="page">What Is AI Video Upscaling?</span>
+      </nav>
+          <span class="eyebrow">Fundamentals · Updated 2026-12-22 · 4 min read</span>
+          <h1 class="page-title">What Is AI Video Upscaling?</h1>
+          <p class="page-subtitle">A clear overview of how AI super-resolution models differ from traditional bicubic resizing, what they do well, and what their limits are.</p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="article-layout">
+            <article class="prose">
+              <figure class="prose-figure" style="margin-top: 0;">
+                <img src="/images/compare-live-after.webp" alt="Realistic frame upscaled with a 4× SPAN AI model" width="1280" height="720" />
+                <figcaption>Realistic frame upscaled with a 4× SPAN AI model</figcaption>
+              </figure>
+              <h2>Traditional scaling vs. learned upscaling</h2>
+              <p>Standard resizing algorithms like bilinear or bicubic interpolation fill in missing pixels by averaging nearby pixel values. The frame gets larger, but edges turn soft and compression artifacts stay visible.</p>
+              <p>AI video upscaling uses a neural network trained on pairs of low-resolution and high-resolution imagery. Instead of blindly averaging neighbors, the model predicts crisp edges, clean textures, and reduced ringing or blockiness.</p>
+              
+              <h2>Single-image vs. multi-frame models</h2>
+              <p>Most fast browser-friendly models—such as SPAN and Compact (SRVGGNet)—process one frame at a time (single-image super-resolution, or SISR). They are compact, predictable, and work well with tiled GPU execution.</p>
+              <p>Recurrent video models such as AnimeSR v2 keep a hidden latent state across consecutive frames so motion and line work remain temporally consistent across a sequence.</p>
+              
+              <h2>Realistic expectations</h2>
+              <p>No upscaler can invent true forensic detail that never existed in the source. On clean HD footage, mild 2× models tighten edges and preserve texture naturally. On heavily compressed footage, restoration-tuned models suppress macroblocking and sharpen prominent lines.</p>
+              <p>Want to test it on your own clip? Open the VideoUpscaler app or follow our step-by-step guide on how to upscale a video locally.</p>
+              
+              <div class="prose-callout">
+                <strong>Next steps:</strong> <a href="/tutorials/how-to-upscale-a-video">How to Upscale a Video</a> · <a href="/models">Explore Verified Models</a>
+              </div>
+            </article>
+
+            <aside class="article-sidebar">
+              <div class="sidebar-box">
+                <h2 class="sidebar-title">Related Articles</h2>
+                <div class="sidebar-list">
+                  <a href="/blog/2x-vs-4x-video-upscaling">2× vs 4× Video Upscaling: What&#39;s the Difference?</a>
+                  <a href="/blog/how-to-improve-video-quality-with-ai">How to Improve Video Quality Using AI</a>
+                  <a href="/blog/upscale-videos-without-uploading">How to Upscale Videos Without Uploading Them</a>
+                </div>
+              </div>
+              <a href="/app" class="btn btn-primary">Start Upscaling</a>
+              <a href="/models" class="btn btn-secondary">Browse Models</a>
+            </aside>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-brand">
+            <a href="/" class="brand-link">
+              <img src="/brand/logo-64.webp" alt="VideoUpscaler logo" class="brand-logo" width="28" height="28" loading="lazy" />
+              <span class="brand-wordmark">VideoUpscaler</span>
+            </a>
+            <p>AI-powered video upscaling that runs locally in your browser via WebGPU. Your videos never leave your device.</p>
+          </div>
+          <div>
+            <h2 class="footer-col-title">Product</h2>
+            <ul class="footer-links">
+              <li><a href="/features">Features</a></li>
+              <li><a href="/models">Models</a></li>
+              <li><a href="/how-it-works">How It Works</a></li>
+              <li><a href="/tutorials">Tutorials</a></li>
+              <li><a href="/app">Launch App</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2 class="footer-col-title">Resources</h2>
+            <ul class="footer-links">
+              <li><a href="/blog">Blog</a></li>
+              <li><a href="/about">About</a></li>
+              <li><a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler/blob/main/docs/MODEL_LICENSES.md" target="_blank" rel="noopener noreferrer">Model Licenses</a></li>
+              <li><a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2 class="footer-col-title">Support</h2>
+            <ul class="footer-links">
+              <li><a href="/contact">Contact</a></li>
+              <li><a href="mailto:vivekrajpoot484@gmail.com">vivekrajpoot484@gmail.com</a></li>
+              <li><a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler/issues" target="_blank" rel="noopener noreferrer">Report a Bug</a></li>
+              <li><a href="/donate">Donate</a></li>
+              <li><a href="https://ko-fi.com/meuto" target="_blank" rel="noopener noreferrer">Support on Ko-fi</a></li>
+            </ul>
+          </div>
+        </div>
+        <div class="footer-bottom">
+          <span>© 2026 VideoUpscaler · Made by Silen. Videos are processed locally on your device.</span>
+          <div class="footer-legal-links">
+            <a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL-3.0 License</a>
+            <a href="https://github.com/TNTwise/REAL-Video-Enhancer" target="_blank" rel="noopener noreferrer">Based on REAL-Video-Enhancer</a>
+            
+          </div>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="/src/site-ui.js"></script>
+  </body>
+</html>

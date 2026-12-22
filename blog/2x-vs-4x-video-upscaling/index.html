@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>2× vs 4× Video Upscaling: Pixel Count, Speed &amp; Quality</title>
+    <meta name="description" content="Compare 2× and 4× scaling factors across pixel count, GPU memory, processing time, and ideal source resolutions." />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://v2-main.videoupscaler.pages.dev/blog/2x-vs-4x-video-upscaling" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="VideoUpscaler" />
+    <meta property="og:title" content="2× vs 4× Video Upscaling: Pixel Count, Speed &amp; Quality" />
+    <meta property="og:description" content="Compare 2× and 4× scaling factors across pixel count, GPU memory, processing time, and ideal source resolutions." />
+    <meta property="og:url" content="https://v2-main.videoupscaler.pages.dev/blog/2x-vs-4x-video-upscaling" />
+    <meta property="og:image" content="https://v2-main.videoupscaler.pages.dev/images/compare-live-before.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="2× vs 4× Video Upscaling: Pixel Count, Speed &amp; Quality" />
+    <meta name="twitter:description" content="Compare 2× and 4× scaling factors across pixel count, GPU memory, processing time, and ideal source resolutions." />
+    <meta name="twitter:image" content="https://v2-main.videoupscaler.pages.dev/images/compare-live-before.webp" />
+    <meta name="theme-color" content="#080808" />
+    <link rel="icon" href="/brand/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/brand/favicon-16x16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/brand/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preload" href="/fonts/Satoshi-Variable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/tokens.css" />
+    <link rel="stylesheet" href="/src/site.css" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://v2-main.videoupscaler.pages.dev/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://v2-main.videoupscaler.pages.dev/blog"},{"@type":"ListItem","position":3,"name":"2× vs 4× Video Upscaling: What's the Difference?","item":"https://v2-main.videoupscaler.pages.dev/blog/2x-vs-4x-video-upscaling"}]}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"2× vs 4× Video Upscaling: What's the Difference?","description":"Compare 2× and 4× scaling factors across pixel count, GPU memory, processing time, and ideal source resolutions.","image":"https://v2-main.videoupscaler.pages.dev/images/compare-live-before.webp","datePublished":"2026-12-22","dateModified":"2026-12-22","author":{"@type":"Person","name":"Silen"},"publisher":{"@type":"Organization","name":"VideoUpscaler","url":"https://v2-main.videoupscaler.pages.dev/"},"mainEntityOfPage":"https://v2-main.videoupscaler.pages.dev/blog/2x-vs-4x-video-upscaling"}</script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="site-header-inner">
+        <a href="/" class="brand-link" aria-label="VideoUpscaler home">
+          <img src="/brand/logo-64.webp" alt="VideoUpscaler logo" class="brand-logo" width="28" height="28" />
+          <span class="brand-wordmark">VideoUpscaler</span>
+        </a>
+        <nav class="site-nav" aria-label="Primary navigation">
+          <a href="/">Home</a>
+          <a href="/features">Features</a>
+          <a href="/models">Models</a>
+          <a href="/how-it-works">How It Works</a>
+          <a href="/tutorials">Tutorials</a>
+          <a href="/blog" class="active" aria-current="page">Blog</a>
+        </nav>
+        <div class="header-cta-group">
+          <a href="/donate" class="btn btn-ghost btn-sm">Donate</a>
+          <a href="/app" class="btn btn-primary btn-sm">Start Upscaling</a>
+        </div>
+        <button id="nav-toggle" type="button" class="nav-toggle" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open navigation menu">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <line x1="3" y1="7" x2="21" y2="7"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="17" x2="21" y2="17"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+    <nav id="mobile-menu" class="mobile-menu" aria-label="Mobile navigation">
+      <a href="/">Home</a>
+      <a href="/features">Features</a>
+      <a href="/models">Models</a>
+      <a href="/how-it-works">How It Works</a>
+      <a href="/tutorials">Tutorials</a>
+      <a href="/blog" class="active" aria-current="page">Blog</a>
+      <div class="mobile-cta-row">
+        <a href="/donate" class="btn btn-secondary">Donate</a>
+        <a href="/app" class="btn btn-primary">Start Upscaling</a>
+      </div>
+    </nav>
+    <main id="main-content">
+      
+      <section class="page-hero">
+        <div class="container">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+        <a href="/">Home</a><span class="breadcrumb-sep" aria-hidden="true">/</span><a href="/blog">Blog</a><span class="breadcrumb-sep" aria-hidden="true">/</span><span aria-current="page">2× vs 4× Video Upscaling: What&#39;s the Difference?</span>
+      </nav>
+          <span class="eyebrow">Fundamentals · Updated 2026-12-22 · 3 min read</span>
+          <h1 class="page-title">2× vs 4× Video Upscaling: What&#39;s the Difference?</h1>
+          <p class="page-subtitle">Compare 2× and 4× scaling factors across pixel count, GPU memory, processing time, and ideal source resolutions.</p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="article-layout">
+            <article class="prose">
+              <figure class="prose-figure" style="margin-top: 0;">
+                <img src="/images/compare-live-before.webp" alt="Low-resolution frame before AI upscaling comparison" width="1280" height="720" />
+                <figcaption>Low-resolution frame before AI upscaling comparison</figcaption>
+              </figure>
+              <h2>Linear factor vs. total pixel growth</h2>
+              <p>Upscaling factors describe linear width and height, not total pixels. Doubling width and height (2×) quadruples the pixel count. Quadrupling width and height (4×) creates sixteen times as many pixels.</p>
+              
+              <h2>Resolution examples</h2>
+              
+              <table>
+                <thead><tr><th>Input Resolution</th><th>2× Output</th><th>4× Output</th><th>Recommended Factor</th></tr></thead>
+                <tbody><tr><td>480×270</td><td>960×540</td><td>1920×1080 (Full HD)</td><td>4×</td></tr><tr><td>640×360</td><td>1280×720 (HD)</td><td>2560×1440 (2K)</td><td>2× or 4×</td></tr><tr><td>1280×720 (HD)</td><td>2560×1440 (2K)</td><td>5120×2880 (5K)</td><td>2×</td></tr><tr><td>1920×1080 (FHD)</td><td>3840×2160 (4K UHD)</td><td>7680×4320 (8K)</td><td>2×</td></tr></tbody>
+              </table>
+              <h2>Choosing the practical option</h2>
+              <p>Use 2× for 720p and 1080p footage where you want crisp playback on modern 2K/4K displays without overwhelming your encoder. Use 4× for older SD, web-rip, or low-resolution archival clips where reaching HD or 2K adds real visual clarity.</p>
+              
+              <div class="prose-callout">
+                <strong>Next steps:</strong> <a href="/tutorials/how-to-use-4x-upscaling">How to Use 4× Upscaling</a> · <a href="/models">Compare 2× &amp; 4× Models</a>
+              </div>
+            </article>
+
+            <aside class="article-sidebar">
+              <div class="sidebar-box">
+                <h2 class="sidebar-title">Related Articles</h2>
+                <div class="sidebar-list">
+                  <a href="/blog/how-to-upscale-1080p-to-4k">How to Upscale a Video from 1080p to 4K</a>
+                  <a href="/blog/what-is-ai-video-upscaling">What Is AI Video Upscaling?</a>
+                  <a href="/blog/best-ai-models-for-anime-upscaling">Best AI Models for Anime Upscaling</a>
+                </div>
+              </div>
+              <a href="/app" class="btn btn-primary">Start Upscaling</a>
+              <a href="/models" class="btn btn-secondary">Browse Models</a>
+            </aside>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-brand">
+            <a href="/" class="brand-link">
+              <img src="/brand/logo-64.webp" alt="VideoUpscaler logo" class="brand-logo" width="28" height="28" loading="lazy" />
+              <span class="brand-wordmark">VideoUpscaler</span>
+            </a>
+            <p>AI-powered video upscaling that runs locally in your browser via WebGPU. Your videos never leave your device.</p>
+          </div>
+          <div>
+            <h2 class="footer-col-title">Product</h2>
+            <ul class="footer-links">
+              <li><a href="/features">Features</a></li>
+              <li><a href="/models">Models</a></li>
+              <li><a href="/how-it-works">How It Works</a></li>
+              <li><a href="/tutorials">Tutorials</a></li>
+              <li><a href="/app">Launch App</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2 class="footer-col-title">Resources</h2>
+            <ul class="footer-links">
+              <li><a href="/blog">Blog</a></li>
+              <li><a href="/about">About</a></li>
+              <li><a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler/blob/main/docs/MODEL_LICENSES.md" target="_blank" rel="noopener noreferrer">Model Licenses</a></li>
+              <li><a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2 class="footer-col-title">Support</h2>
+            <ul class="footer-links">
+              <li><a href="/contact">Contact</a></li>
+              <li><a href="mailto:vivekrajpoot484@gmail.com">vivekrajpoot484@gmail.com</a></li>
+              <li><a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler/issues" target="_blank" rel="noopener noreferrer">Report a Bug</a></li>
+              <li><a href="/donate">Donate</a></li>
+              <li><a href="https://ko-fi.com/meuto" target="_blank" rel="noopener noreferrer">Support on Ko-fi</a></li>
+            </ul>
+          </div>
+        </div>
+        <div class="footer-bottom">
+          <span>© 2026 VideoUpscaler · Made by Silen. Videos are processed locally on your device.</span>
+          <div class="footer-legal-links">
+            <a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL-3.0 License</a>
+            <a href="https://github.com/TNTwise/REAL-Video-Enhancer" target="_blank" rel="noopener noreferrer">Based on REAL-Video-Enhancer</a>
+            
+          </div>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="/src/site-ui.js"></script>
+  </body>
+</html>

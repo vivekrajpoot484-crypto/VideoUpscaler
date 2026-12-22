@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VideoUpscaler App – Local WebGPU AI Video Upscaler</title>
+    <meta name="description" content="Upscale MP4 and WebM videos locally in your browser with 2× and 4× AI models powered by WebGPU, ONNX Runtime Web, and WebCodecs. No video uploads required." />
+    <link rel="canonical" href="https://v2-main.videoupscaler.pages.dev/app" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="VideoUpscaler" />
+    <meta property="og:title" content="VideoUpscaler App – Local WebGPU AI Video Upscaler" />
+    <meta property="og:description" content="Process videos locally in your browser using WebGPU and verified 2×/4× AI models. Export MP4 or WebM with audio preservation." />
+    <meta property="og:url" content="https://v2-main.videoupscaler.pages.dev/app" />
+    <meta property="og:image" content="https://v2-main.videoupscaler.pages.dev/brand/og-image.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="VideoUpscaler App – Local WebGPU AI Video Upscaler" />
+    <meta name="twitter:description" content="Local browser-based AI video upscaling powered by WebGPU and WebCodecs." />
+    <meta name="twitter:image" content="https://v2-main.videoupscaler.pages.dev/brand/og-image.png" />
+    <meta name="theme-color" content="#080808" />
+    <link rel="icon" href="/brand/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/brand/favicon-16x16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/brand/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+  </head>
+  <body>
+    <nav class="app-nav-strip" aria-label="Primary site navigation">
+      <a href="/" class="app-nav-brand">
+        <img src="/brand/logo-64.webp" alt="VideoUpscaler" width="24" height="24" />
+        <span>VideoUpscaler</span>
+      </a>
+      <div class="app-nav-links">
+        <a href="/">Home</a>
+        <a href="/features">Features</a>
+        <a href="/models">Models</a>
+        <a href="/how-it-works">How It Works</a>
+        <a href="/tutorials">Tutorials</a>
+        <a href="/blog">Blog</a>
+        <a href="/donate">Donate</a>
+        <a href="/app" class="active" aria-current="page">App</a>
+      </div>
+    </nav>
+
+    <div class="app">
+      <header class="header">
+        <div class="header-brand">
+          <img src="/brand/logo-64.webp" alt="" class="app-brand-logo" width="32" height="32" aria-hidden="true" />
+          <div class="brand-mark sr-only" id="brand-mark" aria-hidden="true">2×</div>
+          <div class="header-title">
+            <h1 class="app-name">VideoUpscaler Studio</h1>
+            <p class="app-subtitle">Local multi-model WebGPU video upscaling</p>
+          </div>
+        </div>
+        <div class="header-status">
+          <div class="status-chip pending" id="status-webgpu">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="status-text">WebGPU: Checking…</span>
+          </div>
+          <div class="status-chip idle" id="status-model">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="status-text">Model: Not loaded</span>
+          </div>
+          <button id="btn-settings" type="button" class="btn btn-secondary btn-header">Settings</button>
+        </div>
+      </header>
+
+      <section id="error-banner" class="banner error-banner" hidden role="alert">
+        <div class="banner-header">
+          <strong id="error-title" class="banner-title">Error</strong>
+          <button id="error-dismiss" type="button" class="btn btn-ghost btn-sm">Dismiss</button>
+        </div>
+        <p id="error-message" class="banner-message"></p>
+        <details id="error-details-wrap" class="banner-details" hidden>
+          <summary>Technical details</summary>
+          <pre id="error-details"></pre>
+        </details>
+      </section>
+
+      <section id="warning-banner" class="banner warning-banner" hidden role="status">
+        <div class="banner-header">
+          <strong id="warning-title" class="banner-title">Notice</strong>
+          <button id="warning-dismiss" type="button" class="btn btn-ghost btn-sm">Dismiss</button>
+        </div>
+        <p id="warning-message" class="banner-message"></p>
+      </section>
+
+      <main class="workspace">
+        <!-- LEFT COLUMN (~65%) -->
+        <div class="workspace-main">
+          <!-- 1. Video Workspace -->
+          <section class="panel video-panel" id="upload-panel" aria-labelledby="video-panel-title">
+            <div class="panel-header">
+              <h2 class="panel-title" id="video-panel-title">Video Workspace</h2>
+              <div class="panel-header-actions" id="video-header-actions" hidden>
+                <div class="view-toggle" id="preview-toggle" hidden>
+                  <button id="btn-view-source" type="button" class="btn-tab" aria-pressed="false">Source</button>
+                  <button id="btn-view-upscaled" type="button" class="btn-tab active" aria-pressed="true">Upscaled</button>
+                </div>
+                <button id="btn-replace" type="button" class="btn btn-ghost btn-sm">Replace</button>
+                <button id="btn-remove" type="button" class="btn btn-ghost btn-sm">Remove</button>
+              </div>
+            </div>
+            <div class="panel-body">
+              <input id="input-file" type="file" accept="video/mp4,video/webm,.mp4,.webm,video/*" hidden />
+
+              <div class="drop-zone" id="drop-zone" role="button" tabindex="0" aria-label="Upload MP4 or WebM video">
+                <svg class="drop-icon" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" />
+                  <path d="M4 16v3h16v-3" />
+                </svg>
+                <div class="drop-label">Drop MP4 or WebM video here</div>
+                <div class="drop-hint">Processed 100% locally in your browser using WebCodecs and WebGPU</div>
+                <button id="btn-upload" type="button" class="btn btn-primary">Upload Video</button>
+              </div>
+
+              <div class="video-state" id="video-state" hidden>
+                <div class="preview-wrap" id="preview-wrap">
+                  <video id="vid-player" class="video-player" controls playsinline muted hidden></video>
+                  <canvas id="vid-canvas" class="video-canvas pixelated" hidden></canvas>
+                </div>
+                <div class="video-meta">
+                  <div class="video-name-row">
+                    <span class="video-name" id="video-name">—</span>
+                    <span class="video-container-tag" id="video-container">—</span>
+                  </div>
+                  <div class="video-specs-grid">
+                    <div class="spec-item">
+                      <span class="spec-label">Resolution</span>
+                      <span class="spec-value" id="video-resolution">—</span>
+                    </div>
+                    <div class="spec-item">
+                      <span class="spec-label">Frame Rate</span>
+                      <span class="spec-value" id="video-fps">—</span>
+                    </div>
+                    <div class="spec-item">
+                      <span class="spec-label">Duration</span>
+                      <span class="spec-value" id="video-duration">—</span>
+                    </div>
+                    <div class="spec-item">
+                      <span class="spec-label">File Size</span>
+                      <span class="spec-value" id="video-size">—</span>
+                    </div>
+                    <div class="spec-item">
+                      <span class="spec-label">Video Codec</span>
+                      <span class="spec-value" id="video-codec">—</span>
+                    </div>
+                    <div class="spec-item">
+                      <span class="spec-label">Audio Track</span>
+                      <span class="spec-value" id="video-audio">—</span>
+                    </div>
+                  </div>
+                  <div class="video-details sr-only" id="video-details">—</div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. Processing Workspace -->
+          <section class="panel process-panel" id="process-panel" aria-labelledby="process-panel-title">
+            <div class="panel-header">
+              <h2 class="panel-title" id="process-panel-title">Processing</h2>
+              <span class="panel-badge idle" id="proc-status-badge">Idle</span>
+            </div>
+            <div class="panel-body">
+              <div class="res-strip">
+                <div class="res-block">
+                  <span class="field-label">Original</span>
+                  <span class="res-value" id="res-original">—</span>
+                </div>
+                <span class="res-arrow" aria-hidden="true">→</span>
+                <div class="res-block">
+                  <span class="field-label">Output</span>
+                  <span class="res-value res-value-accent" id="res-output">—</span>
+                </div>
+                <div class="res-block res-block-right">
+                  <span class="field-label">Factor</span>
+                  <span class="res-value" id="factor-value">2×</span>
+                </div>
+              </div>
+
+              <div class="progress-wrap">
+                <div class="progress-meta-row">
+                  <span class="progress-pct" id="proc-pct">0%</span>
+                  <span class="progress-frames" id="proc-frames">0 / — frames</span>
+                </div>
+                <div class="progress-track">
+                  <div id="proc-progress-bar" class="progress-bar"></div>
+                </div>
+              </div>
+
+              <div class="proc-stats">
+                <div class="stat">
+                  <span class="field-label">Speed</span>
+                  <span class="stat-value" id="proc-fps">— fps</span>
+                </div>
+                <div class="stat">
+                  <span class="field-label">Status</span>
+                  <span class="stat-value" id="proc-status">Idle</span>
+                </div>
+                <div class="stat">
+                  <span class="field-label">Pipeline</span>
+                  <span class="stat-value" id="proc-pipeline">CPU Tiled · 256px</span>
+                </div>
+              </div>
+
+              <div class="proc-actions">
+                <button id="btn-start" type="button" class="btn btn-primary" disabled>Start Upscaling</button>
+                <button id="btn-cancel" type="button" class="btn btn-danger" hidden disabled>Cancel</button>
+                <span class="action-hint" id="proc-hint">Load the 2× model and upload a video to begin.</span>
+              </div>
+
+              <div id="proc-complete" class="complete-banner" hidden>
+                <span class="complete-check" aria-hidden="true">OK</span>
+                <span class="complete-text" id="proc-complete-text">Processing complete. Ready to export.</span>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- RIGHT COLUMN (~35%) -->
+        <aside class="workspace-side">
+          <!-- 1. Model Selection -->
+          <section class="panel model-panel" id="model-panel" aria-labelledby="model-panel-title">
+            <div class="panel-header">
+              <h2 class="panel-title" id="model-panel-title">Model</h2>
+              <button id="btn-change-model" type="button" class="btn btn-secondary btn-sm" aria-haspopup="dialog" aria-controls="model-browser-modal">Browse Models</button>
+            </div>
+            <div class="panel-body">
+              <div class="model-row">
+                <div class="model-thumb" id="model-thumb" aria-hidden="true">2×</div>
+                <div class="model-info">
+                  <div class="model-name" id="model-name">ModernSpanimationV2</div>
+                  <div class="model-file" id="model-file">2x_ModernSpanimationV2.onnx</div>
+                  <div class="model-meta-line" id="model-author">TNTwise · MIT · Animation</div>
+                  <div class="model-status idle" id="model-status">Not loaded</div>
+                </div>
+              </div>
+
+              <div class="kv-grid">
+                <div class="kv-item">
+                  <span class="field-label">Upscale Factor</span>
+                  <span class="kv-value" id="model-scale">2×</span>
+                </div>
+                <div class="kv-item">
+                  <span class="field-label">Architecture</span>
+                  <span class="kv-value" id="model-arch">SPAN · FP16</span>
+                </div>
+                <div class="kv-item">
+                  <span class="field-label">Runtime</span>
+                  <span class="kv-value" id="model-runtime">WebGPU (strict)</span>
+                </div>
+                <div class="kv-item">
+                  <span class="field-label">Session Runs</span>
+                  <span class="kv-value" id="model-runs">0</span>
+                </div>
+              </div>
+
+              <div id="model-note" class="field-note">Load the verified baseline 2× FP16 model or browse imported models.</div>
+
+              <div class="model-actions">
+                <button id="btn-load-model" type="button" class="btn btn-primary btn-full">Load Model</button>
+                <button id="btn-unload-model" type="button" class="btn btn-ghost" hidden>Unload</button>
+              </div>
+
+              <button id="btn-session-options" type="button" class="btn btn-ghost btn-sm btn-full" aria-expanded="false" aria-controls="model-config-drawer">Session Options</button>
+
+              <div id="model-config-drawer" class="model-drawer" hidden>
+                <div class="drawer-title">WebGPU Session Options</div>
+                <div class="field-row">
+                  <label class="field-label" for="model-select">Active Model</label>
+                  <select id="model-select" class="select">
+                    <option value="2x-modernspanimation-v2" selected>ModernSpanimationV2 (2× · FP16 WebGPU)</option>
+                  </select>
+                </div>
+                <div class="field-row">
+                  <label class="field-label" for="model-power-pref">GPU Preference</label>
+                  <select id="model-power-pref" class="select">
+                    <option value="high-performance" selected>High performance</option>
+                    <option value="low-power">Low power</option>
+                    <option value="default">Browser default</option>
+                  </select>
+                </div>
+                <div class="field-row-2col">
+                  <div class="field-row">
+                    <label class="field-label" for="model-layout">Layout</label>
+                    <select id="model-layout" class="select">
+                      <option value="NCHW" selected>NCHW</option>
+                      <option value="NHWC">NHWC</option>
+                    </select>
+                  </div>
+                  <div class="field-row">
+                    <label class="field-label" for="model-validation">Validation</label>
+                    <select id="model-validation" class="select">
+                      <option value="basic" selected>Basic</option>
+                      <option value="wgpuOnly">wgpuOnly</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="field-row">
+                  <label class="field-label" for="model-output-loc">Tensor Output Location</label>
+                  <select id="model-output-loc" class="select">
+                    <option value="cpu" selected>CPU (CPU Tiled default)</option>
+                    <option value="gpu-buffer">GPU Buffer (GPU-Buffer Tiled)</option>
+                  </select>
+                </div>
+                <button id="btn-apply-model" type="button" class="btn btn-secondary btn-full">Apply &amp; Reload Session</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. Output Settings -->
+          <section class="panel output-panel" id="output-panel" aria-labelledby="output-panel-title">
+            <div class="panel-header">
+              <h2 class="panel-title" id="output-panel-title">Output Settings</h2>
+            </div>
+            <div class="panel-body">
+              <div class="field-row">
+                <span class="field-label">Output Resolution</span>
+                <div class="readonly-field" id="exp-res">—</div>
+              </div>
+              <div class="field-row">
+                <label class="field-label" for="exp-select-profile">Format / Codec</label>
+                <select id="exp-select-profile" class="select">
+                  <option value="mp4-avc">MP4 — H.264 (AVC)</option>
+                  <option value="webm-vp9">WebM — VP9</option>
+                  <option value="webm-vp8">WebM — VP8</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label class="field-label" for="exp-select-quality">Quality</label>
+                <select id="exp-select-quality" class="select">
+                  <option value="compact">Compact (0.6× bitrate)</option>
+                  <option value="balanced" selected>Balanced (1.0× bitrate)</option>
+                  <option value="high">High (1.8× bitrate)</option>
+                </select>
+              </div>
+              <div class="inline-note idle" id="exp-audio-note">
+                Upload a video to probe encoder support and audio packet-copy compatibility.
+              </div>
+              <label class="checkbox-label" id="exp-video-only-wrap" hidden>
+                <input id="exp-chk-video-only" type="checkbox" />
+                <span>Export video only (omit audio)</span>
+              </label>
+            </div>
+          </section>
+
+          <!-- 3. Export -->
+          <section class="panel export-panel" id="export-panel" aria-labelledby="export-panel-title">
+            <div class="panel-header">
+              <h2 class="panel-title" id="export-panel-title">Export</h2>
+              <span class="panel-badge idle" id="exp-status-badge">Waiting</span>
+            </div>
+            <div class="panel-body">
+              <div class="kv-grid">
+                <div class="kv-item">
+                  <span class="field-label">Format</span>
+                  <span class="kv-value" id="exp-format">MP4</span>
+                </div>
+                <div class="kv-item">
+                  <span class="field-label">Quality</span>
+                  <span class="kv-value" id="exp-quality">Balanced</span>
+                </div>
+                <div class="kv-item">
+                  <span class="field-label">Status</span>
+                  <span class="kv-value" id="exp-status">Waiting for processing</span>
+                </div>
+                <div class="kv-item">
+                  <span class="field-label">Output Size</span>
+                  <span class="kv-value" id="exp-size">—</span>
+                </div>
+              </div>
+
+              <div class="kv-row-single">
+                <span class="field-label">Encoder</span>
+                <span class="kv-value" id="exp-encoder">—</span>
+              </div>
+
+              <div class="progress-wrap" id="exp-progress-wrap">
+                <div class="progress-meta-row">
+                  <span class="progress-pct" id="exp-pct">0%</span>
+                  <span class="progress-frames" id="exp-frames">0 / — frames</span>
+                </div>
+                <div class="progress-track">
+                  <div id="exp-progress-bar" class="progress-bar"></div>
+                </div>
+              </div>
+
+              <div class="export-actions">
+                <button id="btn-export" type="button" class="btn btn-primary btn-full" disabled>Export Video</button>
+                <button id="btn-export-cancel" type="button" class="btn btn-danger btn-full" hidden>Cancel Export</button>
+                <button id="btn-download" type="button" class="btn btn-secondary btn-full" hidden>Download Video</button>
+              </div>
+
+              <div id="export-complete" class="complete-banner" hidden>
+                <span class="complete-check" aria-hidden="true">OK</span>
+                <span class="complete-text" id="export-complete-text">Export ready.</span>
+              </div>
+            </div>
+          </section>
+        </aside>
+      </main>
+
+      <!-- Collapsible Advanced Settings -->
+      <section class="panel advanced-panel" id="advanced-panel" aria-labelledby="advanced-panel-title">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <h2 class="panel-title" id="advanced-panel-title">Advanced Settings</h2>
+            <span class="panel-summary" id="adv-summary">CPU Tiled · 256 px · 16 px overlap · Linear feather · Queue 4</span>
+          </div>
+          <button id="btn-toggle-advanced" type="button" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="advanced-body">Expand</button>
+        </div>
+        <div class="panel-body" id="advanced-body" hidden>
+          <div class="advanced-grid">
+            <div class="field-row">
+              <label class="field-label" for="adv-pipeline">Pipeline</label>
+              <select id="adv-pipeline" class="select">
+                <option value="cpu-tiled" selected>CPU Tiled</option>
+                <option value="gpu-tiled">GPU-Buffer Tiled</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="adv-tile-size">Tile Size</label>
+              <select id="adv-tile-size" class="select">
+                <option value="128">128 px</option>
+                <option value="192">192 px</option>
+                <option value="256" selected>256 px</option>
+                <option value="384">384 px</option>
+                <option value="512">512 px</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="adv-overlap">Tile Overlap</label>
+              <select id="adv-overlap" class="select">
+                <option value="0">0 px</option>
+                <option value="8">8 px</option>
+                <option value="16" selected>16 px</option>
+                <option value="24">24 px</option>
+                <option value="32">32 px</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="adv-blend">Blending Method</label>
+              <select id="adv-blend" class="select">
+                <option value="linear" selected>Linear feather</option>
+                <option value="crop">Hard crop</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label class="field-label" for="adv-queue">Maximum Queue</label>
+              <select id="adv-queue" class="select">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="4" selected>4</option>
+                <option value="6">6</option>
+                <option value="8">8</option>
+              </select>
+            </div>
+            <div class="field-row field-row-checkbox">
+              <span class="field-label">Preview Scaling</span>
+              <label class="checkbox-label" for="adv-pixelated">
+                <input id="adv-pixelated" type="checkbox" checked />
+                <span>Crisp zoom</span>
+              </label>
+            </div>
+          </div>
+          <div class="advanced-actions">
+            <span class="field-note" id="adv-status">Default configuration active.</span>
+            <div class="advanced-buttons">
+              <button id="btn-toggle-log" type="button" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="log-panel">Show Log</button>
+              <button id="btn-apply-advanced" type="button" class="btn btn-secondary">Apply Settings</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Collapsible Diagnostic Log -->
+      <section id="log-panel" class="panel log-panel" hidden aria-labelledby="log-panel-title">
+        <div class="panel-header">
+          <h2 class="panel-title" id="log-panel-title">Diagnostic Log</h2>
+          <div class="panel-header-actions">
+            <button id="btn-clear-log" type="button" class="btn btn-ghost btn-sm">Clear</button>
+            <button id="btn-hide-log" type="button" class="btn btn-ghost btn-sm">Hide</button>
+          </div>
+        </div>
+        <pre id="diag-log" class="diag-log"></pre>
+      </section>
+
+      <footer class="app-footer-strip">
+        <span>© 2026 VideoUpscaler · Made by Silen · Videos are processed locally on your device.</span>
+        <div class="app-nav-links">
+          <a href="/tutorials">Tutorials</a>
+          <a href="/contact">Contact</a>
+          <a href="mailto:vivekrajpoot484@gmail.com">vivekrajpoot484@gmail.com</a>
+          <a href="https://ko-fi.com/meuto" target="_blank" rel="noopener noreferrer">Support on Ko-fi</a>
+          <a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">AGPL-3.0</a>
+          <a href="https://github.com/vivekrajpoot484-crypto/VideoUpscaler" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Model Browser Modal -->
+    <div id="model-browser-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="model-browser-title">
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <div class="panel-title-group">
+            <h2 class="panel-title" id="model-browser-title">Model Browser</h2>
+            <span class="panel-summary" id="model-storage-text">Cache: 0 B · 0 downloaded</span>
+          </div>
+          <div class="panel-header-actions">
+            <button id="btn-clear-model-cache" type="button" class="btn btn-ghost btn-sm" disabled>Clear Cache</button>
+            <button id="btn-close-browser" type="button" class="btn btn-secondary btn-sm">Close</button>
+          </div>
+        </div>
+        <div class="modal-toolbar">
+          <div class="filter-bar" id="model-category-filters" role="tablist" aria-label="Filter models by category">
+            <button type="button" class="filter-chip active" data-category="all" role="tab" aria-selected="true">All</button>
+            <button type="button" class="filter-chip" data-category="general" role="tab" aria-selected="false">General / Realistic</button>
+            <button type="button" class="filter-chip" data-category="anime" role="tab" aria-selected="false">Anime</button>
+            <button type="button" class="filter-chip" data-category="animation" role="tab" aria-selected="false">Animation</button>
+            <button type="button" class="filter-chip" data-category="detail-recovery" role="tab" aria-selected="false">Detail Recovery</button>
+          </div>
+          <span class="modal-hint">Models are downloaded individually, SHA-256 verified, and cached in IndexedDB.</span>
+        </div>
+        <div class="modal-body">
+          <div id="model-browser-grid" class="model-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

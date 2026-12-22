@@ -30,8 +30,9 @@ export class RifeEngineError extends Error {
 
 // Reuse existing ONNX Runtime configuration when already set by engine.js;
 // only populate defaults if this module is initialized standalone (e.g. unit tests).
+const ortBaseUrl = (import.meta.env?.VITE_ORT_BASE_URL || '').replace(/\/+$/, '');
 if (!ort.env.wasm.wasmPaths) {
-  ort.env.wasm.wasmPaths = '/ort/';
+  ort.env.wasm.wasmPaths = ortBaseUrl ? `${ortBaseUrl}/ort/` : '/ort/';
 }
 if (!ort.env.wasm.numThreads || ort.env.wasm.numThreads < 1) {
   ort.env.wasm.numThreads = globalThis.crossOriginIsolated

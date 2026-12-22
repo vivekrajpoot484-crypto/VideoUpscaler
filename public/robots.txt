@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /test/
+
+Sitemap: https://v2-main.videoupscaler.pages.dev/sitemap.xml
