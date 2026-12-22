@@ -199,16 +199,147 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
  *
  * Keeps CPU tiled reconstruction (tiled-upscaler.js) untouched as fallback/reference.
  */
+const PREPROCESS_WGSL_F32 = /* wgsl */ `
+struct Params {
+  srcW: u32,
+  srcH: u32,
+  tileX: u32,
+  tileY: u32,
+  tileW: u32,
+  tileH: u32,
+  _pad0: u32,
+  _pad1: u32,
+};
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read> srcPacked: array<u32>;
+@group(0) @binding(2) var<storage, read_write> dstF32: array<f32>;
+
+@compute @workgroup_size(16, 16, 1)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (gid.x >= params.tileW || gid.y >= params.tileH) {
+    return;
+  }
+  let sx = params.tileX + gid.x;
+  let sy = params.tileY + gid.y;
+  let px = srcPacked[sy * params.srcW + sx];
+  let spatial = params.tileW * params.tileH;
+  let dstIdx = gid.y * params.tileW + gid.x;
+  let inv = 1.0 / 255.0;
+  dstF32[dstIdx] = f32(px & 255u) * inv;
+  dstF32[spatial + dstIdx] = f32((px >> 8u) & 255u) * inv;
+  dstF32[2u * spatial + dstIdx] = f32((px >> 16u) & 255u) * inv;
+}
+`;
+
+const ACCUMULATE_WGSL_F32 = /* wgsl */ `
+struct Params {
+  tileOutX: u32,
+  tileOutY: u32,
+  tileOutW: u32,
+  tileOutH: u32,
+  outW: u32,
+  bandBaseY: u32,
+  leftOv: u32,
+  rightOv: u32,
+  topOv: u32,
+  bottomOv: u32,
+  isCrop: u32,
+  _pad0: u32,
+};
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read> tileF32: array<f32>;
+@group(0) @binding(2) var<storage, read_write> band: array<vec4<f32>>;
+
+const PI: f32 = 3.14159265358979323846;
+
+fn axisWeight(i: u32, len: u32, leftOv: u32, rightOv: u32, isCrop: u32) -> f32 {
+  var w: f32 = 1.0;
+
+  if (leftOv > 0u) {
+    if (isCrop != 0u) {
+      let cut = leftOv / 2u;
+      if (i < cut) { w = 0.0; }
+    } else {
+      var guard: u32 = 0u;
+      if (leftOv >= 8u) { guard = min(8u, leftOv / 4u); }
+      let rampLen = max(1.0, f32(leftOv - 2u * guard));
+      if (i < leftOv) {
+        if (i < guard) {
+          w = 0.0;
+        } else if (i < leftOv - guard) {
+          let t = (f32(i - guard) + 0.5) / rampLen;
+          w = min(w, 0.5 - 0.5 * cos(PI * t));
+        }
+      }
+    }
+  }
+
+  if (rightOv > 0u) {
+    let start = len - min(len, rightOv);
+    if (isCrop != 0u) {
+      let cut = rightOv / 2u;
+      let cutIdx = len - min(len, cut);
+      if (i >= cutIdx) { w = 0.0; }
+    } else {
+      var guard: u32 = 0u;
+      if (rightOv >= 8u) { guard = min(8u, rightOv / 4u); }
+      let rampLen = max(1.0, f32(rightOv - 2u * guard));
+      if (i >= start) {
+        let distFromEnd = len - 1u - i;
+        if (distFromEnd < guard) {
+          w = 0.0;
+        } else if (distFromEnd < rightOv - guard) {
+          let t = (f32(distFromEnd - guard) + 0.5) / rampLen;
+          w = min(w, 0.5 - 0.5 * cos(PI * t));
+        }
+      }
+    }
+  }
+  return w;
+}
+
+fn sanitize(v: f32) -> f32 {
+  return select(0.0, v, (v == v) && (abs(v) <= 1e20));
+}
+
+@compute @workgroup_size(16, 16, 1)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  if (gid.x >= params.tileOutW || gid.y >= params.tileOutH) {
+    return;
+  }
+  let wx = axisWeight(gid.x, params.tileOutW, params.leftOv, params.rightOv, params.isCrop);
+  let wy = axisWeight(gid.y, params.tileOutH, params.topOv, params.bottomOv, params.isCrop);
+  let w = wx * wy;
+  if (w <= 0.0) {
+    return;
+  }
+
+  let spatial = params.tileOutW * params.tileOutH;
+  let srcIdx = gid.y * params.tileOutW + gid.x;
+  let r = sanitize(tileF32[srcIdx]);
+  let g = sanitize(tileF32[spatial + srcIdx]);
+  let b = sanitize(tileF32[2u * spatial + srcIdx]);
+
+  let localY = (params.tileOutY - params.bandBaseY) + gid.y;
+  let dstIdx = localY * params.outW + (params.tileOutX + gid.x);
+  band[dstIdx] = band[dstIdx] + vec4<f32>(r * w, g * w, b * w, w);
+}
+`;
+
 export function createGpuTiledPipeline(engine) {
   let boundDevice = null;
-  let prePipeline = null;
-  let accPipeline = null;
+  let prePipelineF16 = null;
+  let accPipelineF16 = null;
+  let prePipelineF32 = null;
+  let accPipelineF32 = null;
   let flushPipeline = null;
 
   let srcBuf = null;
   let srcBytesCap = 0;
-  let tileF16Buf = null;
-  let tileF16Cap = 0;
+  let tileBuf = null;
+  let tileCap = 0;
   let bandA = null;
   let bandB = null;
   let bandCapBytes = 0;
@@ -221,52 +352,72 @@ export function createGpuTiledPipeline(engine) {
   let flushUniformBuf = null;
   let normLutBuf = null;
 
-  function ensurePipelines(device) {
-    if (boundDevice === device && prePipeline && accPipeline && flushPipeline) {
-      return;
-    }
-    releaseBuffers();
-    boundDevice = device;
+  function ensurePipelines(device, dtype = 'float16') {
+    if (boundDevice !== device) {
+      releaseBuffers();
+      boundDevice = device;
+      prePipelineF16 = null;
+      accPipelineF16 = null;
+      prePipelineF32 = null;
+      accPipelineF32 = null;
+      flushPipeline = null;
 
-    if (!device.features.has('shader-f16')) {
-      throw new Error('GPU-side f16 tiled pipeline requires WebGPU shader-f16 support.');
+      flushPipeline = device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: device.createShaderModule({ code: FLUSH_PACK_WGSL }), entryPoint: 'main' },
+      });
+      preUniformBuf = device.createBuffer({
+        size: 32,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      accUniformBuf = device.createBuffer({
+        size: 48,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      flushUniformBuf = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
     }
 
-    prePipeline = device.createComputePipeline({
-      layout: 'auto',
-      compute: { module: device.createShaderModule({ code: PREPROCESS_WGSL }), entryPoint: 'main' },
-    });
-    accPipeline = device.createComputePipeline({
-      layout: 'auto',
-      compute: { module: device.createShaderModule({ code: ACCUMULATE_WGSL }), entryPoint: 'main' },
-    });
-    flushPipeline = device.createComputePipeline({
-      layout: 'auto',
-      compute: { module: device.createShaderModule({ code: FLUSH_PACK_WGSL }), entryPoint: 'main' },
-    });
-
-    preUniformBuf = device.createBuffer({
-      size: 32,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    accUniformBuf = device.createBuffer({
-      size: 48,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    flushUniformBuf = device.createBuffer({
-      size: 16,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    // Exact IEEE-754 round-to-nearest-even LUT for 0..255 -> f16 (matches JS Float16Array bit-for-bit).
-    const lutBits = new Uint16Array(256);
-    for (let i = 0; i < 256; i += 1) {
-      lutBits[i] = float32ToFloat16Bits(i * (1.0 / 255.0));
+    if (dtype === 'float32') {
+      if (!prePipelineF32 || !accPipelineF32) {
+        prePipelineF32 = device.createComputePipeline({
+          layout: 'auto',
+          compute: { module: device.createShaderModule({ code: PREPROCESS_WGSL_F32 }), entryPoint: 'main' },
+        });
+        accPipelineF32 = device.createComputePipeline({
+          layout: 'auto',
+          compute: { module: device.createShaderModule({ code: ACCUMULATE_WGSL_F32 }), entryPoint: 'main' },
+        });
+      }
+      return { prePipeline: prePipelineF32, accPipeline: accPipelineF32 };
     }
-    normLutBuf = device.createBuffer({
-      size: lutBits.byteLength,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-    });
-    device.queue.writeBuffer(normLutBuf, 0, lutBits);
+
+    if (!prePipelineF16 || !accPipelineF16) {
+      if (!device.features.has('shader-f16')) {
+        throw new Error('GPU-side f16 tiled pipeline requires WebGPU shader-f16 support.');
+      }
+      prePipelineF16 = device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: device.createShaderModule({ code: PREPROCESS_WGSL }), entryPoint: 'main' },
+      });
+      accPipelineF16 = device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: device.createShaderModule({ code: ACCUMULATE_WGSL }), entryPoint: 'main' },
+      });
+      // Exact IEEE-754 round-to-nearest-even LUT for 0..255 -> f16 (matches JS Float16Array bit-for-bit).
+      const lutBits = new Uint16Array(256);
+      for (let i = 0; i < 256; i += 1) {
+        lutBits[i] = float32ToFloat16Bits(i * (1.0 / 255.0));
+      }
+      normLutBuf = device.createBuffer({
+        size: lutBits.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(normLutBuf, 0, lutBits);
+    }
+    return { prePipeline: prePipelineF16, accPipeline: accPipelineF16 };
   }
 
   function ensureBuffer(existing, capBytes, neededBytes, usage, device) {
@@ -281,7 +432,7 @@ export function createGpuTiledPipeline(engine) {
 
   function releaseBuffers() {
     srcBuf?.destroy?.(); srcBuf = null; srcBytesCap = 0;
-    tileF16Buf?.destroy?.(); tileF16Buf = null; tileF16Cap = 0;
+    tileBuf?.destroy?.(); tileBuf = null; tileCap = 0;
     bandA?.destroy?.(); bandA = null;
     bandB?.destroy?.(); bandB = null;
     bandCapBytes = 0;
@@ -293,6 +444,8 @@ export function createGpuTiledPipeline(engine) {
     rgba,
     width,
     height,
+    scale = null,
+    dtype = null,
     tileSize = DEFAULT_TILE_SIZE,
     overlap = DEFAULT_OVERLAP,
     blendMode = 'linear',
@@ -303,38 +456,42 @@ export function createGpuTiledPipeline(engine) {
     if (!device) {
       throw new Error('No shared GPUDevice available. Reinitialize the WebGPU session first.');
     }
-    if (engine.getState().sessionConfig.outputLocation !== 'gpu-buffer') {
+    const engState = engine.getState();
+    if (engState.sessionConfig.outputLocation !== 'gpu-buffer') {
       throw new Error('Session must be loaded with outputLocation: "gpu-buffer" to run GPU-side tiled pipeline.');
     }
     if (signal?.aborted) {
       return { cancelled: true, tilesCompleted: 0, totalTiles: 0 };
     }
 
-    ensurePipelines(device);
+    const activeScale = Number(scale ?? engState.activeModel?.scale ?? MODEL_SCALE) || MODEL_SCALE;
+    const activeDtype = dtype || engState.activeModel?.dtype || 'float16';
+    const bpe = activeDtype === 'float32' ? 4 : 2;
+    const { prePipeline, accPipeline } = ensurePipelines(device, activeDtype);
 
     const grid = computeTileGrid(width, height, tileSize, overlap);
-    const outW = width * MODEL_SCALE;
-    const outH = height * MODEL_SCALE;
-    const outTileW = grid.tileWidth * MODEL_SCALE;
-    const outTileH = grid.tileHeight * MODEL_SCALE;
+    const outW = width * activeScale;
+    const outH = height * activeScale;
+    const outTileW = grid.tileWidth * activeScale;
+    const outTileH = grid.tileHeight * activeScale;
     const bandHeight = outTileH;
 
     const srcBytes = width * height * 4;
-    const tileF16Bytes = 3 * grid.tileWidth * grid.tileHeight * 2;
+    const tileBytes = 3 * grid.tileWidth * grid.tileHeight * bpe;
     const bandBytes = outW * bandHeight * 16; // vec4<f32>
     const outBytes = outW * outH * 4;
 
     if (bandBytes > device.limits.maxStorageBufferBindingSize || outBytes > device.limits.maxStorageBufferBindingSize) {
       throw new Error(
-        `Resolution ${width}×${height} requires GPU storage buffers exceeding device maxStorageBufferBindingSize (${(device.limits.maxStorageBufferBindingSize / (1024 * 1024)).toFixed(0)} MiB).`
+        `Resolution ${width}×${height} at ${activeScale}× requires GPU storage buffers exceeding device maxStorageBufferBindingSize (${(device.limits.maxStorageBufferBindingSize / (1024 * 1024)).toFixed(0)} MiB). Switch to CPU Tiled or lower the tile size.`
       );
     }
 
     ({ buf: srcBuf, cap: srcBytesCap } = ensureBuffer(
       srcBuf, srcBytesCap, srcBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, device
     ));
-    ({ buf: tileF16Buf, cap: tileF16Cap } = ensureBuffer(
-      tileF16Buf, tileF16Cap, tileF16Bytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST, device
+    ({ buf: tileBuf, cap: tileCap } = ensureBuffer(
+      tileBuf, tileCap, tileBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST, device
     ));
     if (!bandA || !bandB || bandCapBytes < align16(bandBytes)) {
       bandA?.destroy?.();
@@ -361,7 +518,7 @@ export function createGpuTiledPipeline(engine) {
     let tilesCompleted = 0;
     let firstInDims = null;
     let firstOutDims = null;
-    let lastRunCount = engine.getState().runCount;
+    let lastRunCount = engState.runCount;
     const isCrop = blendMode === 'crop' ? 1 : 0;
 
     // Upload entire source frame once as packed u32 RGBA8 pixels.
@@ -406,14 +563,17 @@ export function createGpuTiledPipeline(engine) {
         preParams[5] = tile.height;
         device.queue.writeBuffer(preUniformBuf, 0, preParams);
 
+        const preEntries = [
+          { binding: 0, resource: { buffer: preUniformBuf } },
+          { binding: 1, resource: { buffer: srcBuf } },
+          { binding: 2, resource: { buffer: tileBuf } },
+        ];
+        if (activeDtype === 'float16') {
+          preEntries.push({ binding: 3, resource: { buffer: normLutBuf } });
+        }
         const preBind = device.createBindGroup({
           layout: prePipeline.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: { buffer: preUniformBuf } },
-            { binding: 1, resource: { buffer: srcBuf } },
-            { binding: 2, resource: { buffer: tileF16Buf } },
-            { binding: 3, resource: { buffer: normLutBuf } },
-          ],
+          entries: preEntries,
         });
         const preEnc = device.createCommandEncoder();
         const prePass = preEnc.beginComputePass();
@@ -425,21 +585,22 @@ export function createGpuTiledPipeline(engine) {
         preprocessMs += performance.now() - tPre0;
 
         const tileRes = await engine.runWithGpuBuffer({
-          inputBuffer: tileF16Buf,
+          inputBuffer: tileBuf,
           width: tile.width,
           height: tile.height,
+          dtype: activeDtype,
           onGpuOutput(outGpuBuf, meta) {
             const tb0 = performance.now();
-            accParams[0] = tile.x * MODEL_SCALE;
-            accParams[1] = tile.y * MODEL_SCALE;
-            accParams[2] = tile.width * MODEL_SCALE;
-            accParams[3] = tile.height * MODEL_SCALE;
+            accParams[0] = tile.x * activeScale;
+            accParams[1] = tile.y * activeScale;
+            accParams[2] = tile.width * activeScale;
+            accParams[3] = tile.height * activeScale;
             accParams[4] = outW;
             accParams[5] = bandBaseY;
-            accParams[6] = tile.leftOverlap * MODEL_SCALE;
-            accParams[7] = tile.rightOverlap * MODEL_SCALE;
-            accParams[8] = tile.topOverlap * MODEL_SCALE;
-            accParams[9] = tile.bottomOverlap * MODEL_SCALE;
+            accParams[6] = tile.leftOverlap * activeScale;
+            accParams[7] = tile.rightOverlap * activeScale;
+            accParams[8] = tile.topOverlap * activeScale;
+            accParams[9] = tile.bottomOverlap * activeScale;
             accParams[10] = isCrop;
             device.queue.writeBuffer(accUniformBuf, 0, accParams);
 
@@ -456,8 +617,8 @@ export function createGpuTiledPipeline(engine) {
             accPass.setPipeline(accPipeline);
             accPass.setBindGroup(0, accBind);
             accPass.dispatchWorkgroups(
-              Math.ceil((tile.width * MODEL_SCALE) / 16),
-              Math.ceil((tile.height * MODEL_SCALE) / 16)
+              Math.ceil((tile.width * activeScale) / 16),
+              Math.ceil((tile.height * activeScale) / 16)
             );
             accPass.end();
             // Submit BEFORE ORT disposes/recycles outGpuBuf.
@@ -488,7 +649,7 @@ export function createGpuTiledPipeline(engine) {
 
       // Flush finalized rows to packed RGBA8 output buffer and shift tail into ping-pong band.
       const tf0 = performance.now();
-      const nextRowOutY = ty < grid.rowCount - 1 ? grid.ys[ty + 1] * MODEL_SCALE : outH;
+      const nextRowOutY = ty < grid.rowCount - 1 ? grid.ys[ty + 1] * activeScale : outH;
       const flushRows = nextRowOutY - bandBaseY;
       flushParams[0] = outW;
       flushParams[1] = bandHeight;
@@ -534,7 +695,7 @@ export function createGpuTiledPipeline(engine) {
 
     const totalMs = performance.now() - tStart;
     const jsHeapBytes = globalThis.performance?.memory?.usedJSHeapSize ?? null;
-    const gpuBufferBytes = align16(srcBytes) + align16(tileF16Bytes) + align16(bandBytes) * 2 + align16(outBytes) + align16(outBytes);
+    const gpuBufferBytes = align16(srcBytes) + align16(tileBytes) + align16(bandBytes) * 2 + align16(outBytes) + align16(outBytes);
 
     return {
       cancelled: false,
@@ -546,8 +707,8 @@ export function createGpuTiledPipeline(engine) {
       totalTiles: grid.totalTiles,
       inDims: firstInDims,
       outDims: firstOutDims,
-      inType: 'float16',
-      outType: 'float16',
+      inType: activeDtype,
+      outType: activeDtype,
       inferMs: ortRunMs,
       totalMs,
       runCount: lastRunCount,
@@ -565,7 +726,7 @@ export function createGpuTiledPipeline(engine) {
         totalMs,
       },
       memory: {
-        scratchBytes: align16(srcBytes) + align16(tileF16Bytes) + align16(bandBytes) * 2,
+        scratchBytes: align16(srcBytes) + align16(tileBytes) + align16(bandBytes) * 2,
         outputBytes: outBytes,
         totalAllocatedBytes: gpuBufferBytes,
         jsHeapBytes,

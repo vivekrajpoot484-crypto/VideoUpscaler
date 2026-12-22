@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Multi-Model WebGPU Verification Suite</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.45; padding: 16px; background: #080808; color: #e5e5e5; }
+  h1 { font-size: 16px; border-bottom: 1px solid #292929; padding-bottom: 8px; }
+  .pass { color: #22c55e; } .fail { color: #ef4444; } .skip { color: #eab308; } .info { color: #60a5fa; }
+  #log { white-space: pre-wrap; max-height: 75vh; overflow: auto; border: 1px solid #292929; padding: 10px; background: #101010; }
+  #summary { margin-top: 10px; font-weight: bold; }
+</style>
+<div><h1>Multi-Model WebGPU &amp; Export Verification</h1><div id="log"></div><div id="summary"></div></div>
+<script type="module">
+import {
+  getAllModels,
+  getDefaultModel,
+  getModelById,
+  validateRegistryEntry,
+  resolveModelDownloadUrl,
+  isModelSelectable,
+} from '/src/model-registry.js';
+import { createModelStore, sha256Hex } from '/src/model-store.js';
+import { createUpscaleEngine } from '/src/engine.js';
+import { createTiledUpscaler } from '/src/tiled-upscaler.js';
+import { createGpuTiledPipeline } from '/src/gpu-tiled-pipeline.js';
+import { createAnimeSRAdapter } from '/src/animesr-adapter.js';
+import { inspectVideoFile } from '/src/video-decoder.js';
+import { EXPORT_PROFILES } from '/src/video-encoder.js';
+import { startVideoExport } from '/src/export-pipeline.js';
+
+const logEl = document.getElementById('log');
+const summaryEl = document.getElementById('summary');
+const results = [];
+window.__modelReport = {};
+window.__savedExports = [];
+
+function line(cls, text) {
+  const div = document.createElement('div');
+  div.className = cls;
+  div.textContent = text;
+  logEl.appendChild(div);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function info(text) {
+  line('info', text);
+  console.log(`INFO: ${text}`);
+}
+function result(name, status, detail = '') {
+  results.push({ name, status, detail });
+  const mark = status === 'PASS' ? '\u2713' : status === 'FAIL' ? '\u2717' : '\u25cb';
+  line(status.toLowerCase(), `${mark} ${name}${detail ? ' — ' + detail : ''}`);
+  console.log(`RESULT: ${status} ${name} ${detail}`);
+}
+function ok(cond, name, detail = '') {
+  result(name, cond ? 'PASS' : 'FAIL', detail);
+}
+
+function makePatternRgba(width, height, kind = 'realistic') {
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = (y * width + x) * 4;
+      if (kind === 'anime') {
+        let r = 215, g = 215, b = 225;
+        if (x >= 16 && x < width - 20 && y >= 14 && y < height - 24) {
+          r = 55; g = 115; b = 230;
+        }
+        if (Math.abs(x - 16) < 2 || Math.abs(y - 14) < 2 || Math.abs(x - Math.floor(y * 1.1)) < 2) {
+          r = 10; g = 10; b = 12;
+        }
+        if (x >= width / 2 && y >= height / 2) {
+          r = 240; g = 90; b = 80;
+        }
+        rgba[idx] = r; rgba[idx + 1] = g; rgba[idx + 2] = b; rgba[idx + 3] = 255;
+      } else {
+        const fx = x / Math.max(1, width - 1);
+        const fy = y / Math.max(1, height - 1);
+        rgba[idx] = Math.round(Math.min(255, Math.max(0, fx * 205 + 25 * Math.sin(x * 0.35) * Math.cos(y * 0.25))));
+        rgba[idx + 1] = Math.round(Math.min(255, Math.max(0, fy * 185 + 35 * Math.sin((x + y) * 0.2))));
+        rgba[idx + 2] = Math.round(Math.min(255, Math.max(0, (1 - 0.5 * (fx + fy)) * 220 + 25 * Math.cos(x * 0.5))));
+        rgba[idx + 3] = 255;
+      }
+    }
+  }
+  return rgba;
+}
+
+function rgbaVariance(rgba) {
+  let sum = 0;
+  let sumSq = 0;
+  const n = (rgba.length / 4) * 3;
+  for (let i = 0; i < rgba.length; i += 4) {
+    for (let c = 0; c < 3; c += 1) {
+      const v = rgba[i + c];
+      sum += v;
+      sumSq += v * v;
+    }
+  }
+  const mean = sum / n;
+  return sumSq / n - mean * mean;
+}
+
+function compareRgba(a, b) {
+  let maxDiff = 0;
+  let sumSq = 0;
+  const n = (a.length / 4) * 3;
+  for (let i = 0; i < a.length; i += 4) {
+    for (let c = 0; c < 3; c += 1) {
+      const d = Math.abs(a[i + c] - b[i + c]);
+      if (d > maxDiff) maxDiff = d;
+      sumSq += d * d;
+    }
+  }
+  const mse = sumSq / n;
+  const psnr = mse === 0 ? 99.99 : 10 * Math.log10((255 * 255) / mse);
+  return { maxDiff, psnr };
+}
+
+function uint8ToBase64(bytes) {
+  let s = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+  }
+  return btoa(s);
+}
+
+async function saveExportBlob(id, ext, blob, meta) {
+  if (typeof window.__writeExportChunk !== 'function') {
+    window.__savedExports.push({ id, ext, saved: false, ...meta });
+    return;
+  }
+  const arr = new Uint8Array(await blob.arrayBuffer());
+  const chunkSize = 512 * 1024;
+  for (let off = 0, idx = 0; off < arr.length; off += chunkSize, idx += 1) {
+    const slice = arr.subarray(off, Math.min(arr.length, off + chunkSize));
+    await window.__writeExportChunk(`${id}.${ext}`, uint8ToBase64(slice), idx === 0);
+  }
+  window.__savedExports.push({ id, ext, saved: true, ...meta });
+}
+
+async function loadAssetFile(url, name) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
+  const blob = await resp.blob();
+  return new File([blob], name, { type: blob.type || 'video/mp4' });
+}
+
+(async () => {
+  try {
+    // --- 1. Registry validation ---
+    const allModels = getAllModels();
+    const ids = new Set();
+    let dupIds = 0;
+    let schemaErrors = 0;
+    for (const m of allModels) {
+      if (ids.has(m.id)) dupIds += 1;
+      ids.add(m.id);
+      const errs = validateRegistryEntry(m);
+      if (errs.length > 0) {
+        schemaErrors += errs.length;
+        result(`registry-entry-${m.id}`, 'FAIL', errs.join('; '));
+      }
+    }
+    ok(allModels.length >= 12 && dupIds === 0 && schemaErrors === 0, 'registry-schema-valid', `total=${allModels.length} dups=${dupIds} errors=${schemaErrors}`);
+
+    const unsupported = allModels.filter((m) => m.compatibilityStatus === 'unsupported');
+    ok(unsupported.length > 0 && unsupported.every((m) => !isModelSelectable(m)), 'registry-unsupported-not-selectable', `unsupported=${unsupported.length}`);
+
+    const baseline = getDefaultModel();
+    ok(baseline && baseline.id === '2x-modernspanimation-v2' && baseline.bundled === true, 'registry-baseline-preserved', baseline?.relativePath);
+
+    // Check R2 external URL resolution helper
+    const r2Test = getModelById('4x-spankendata', 'https://models.example.com/');
+    ok(r2Test.downloadUrl === 'https://models.example.com/models/upscale/4x-spankendata/4x-spankendata_fp16.onnx', 'registry-r2-url-resolution', r2Test.downloadUrl);
+    const baselineR2 = getModelById('2x-modernspanimation-v2', 'https://models.example.com/');
+    ok(baselineR2.downloadUrl === '/models/upscale/2x_ModernSpanimationV2.onnx', 'registry-baseline-stays-local', baselineR2.downloadUrl);
+
+    // --- 2. Model Store (IndexedDB + SHA-256 + persistence + delete) ---
+    const store = createModelStore({ onLog: () => {} });
+    await store.init();
+    await store.clearAll();
+    const dlCandidate = getModelById('4x-spankendata');
+    let progressEvents = 0;
+    const dlRes = await store.downloadModel(dlCandidate, {
+      onProgress: () => { progressEvents += 1; },
+    });
+    ok(!dlRes.cancelled && dlRes.sizeBytes === dlCandidate.downloadSizeBytes && dlRes.persisted && progressEvents >= 1,
+      'store-download-and-persist',
+      `bytes=${dlRes.sizeBytes} progressEvents=${progressEvents} persisted=${dlRes.persisted}`);
+    ok(store.isDownloaded(dlCandidate.id), 'store-marks-downloaded');
+
+    const cached = await store.getCachedModelBuffer(dlCandidate);
+    ok(cached && cached.fromCache && cached.sizeBytes === dlCandidate.downloadSizeBytes, 'store-reads-verified-cache');
+
+    // Integrity mismatch check (must reject bad SHA-256 without storing!)
+    let mismatchCaught = false;
+    try {
+      await store.fetchAndVerifyModel({ ...dlCandidate, sha256: '0'.repeat(64) });
+    } catch (e) {
+      mismatchCaught = /SHA-256 verification failed/i.test(e.message);
+    }
+    ok(mismatchCaught, 'store-rejects-corrupted-sha256');
+
+    await store.deleteModel(dlCandidate.id);
+    ok(!store.isDownloaded(dlCandidate.id), 'store-deletes-cached-model');
+
+    // --- 3. Probe WebGPU ---
+    const engine = createUpscaleEngine({ onLog: () => {}, maxCachedSessions: 2 });
+    const tiledUpscaler = createTiledUpscaler(engine);
+    const gpuPipeline = createGpuTiledPipeline(engine);
+    const animeAdapter = createAnimeSRAdapter(engine, { onLog: () => {} });
+
+    const probe = await engine.probeWebGPU({ powerPreference: 'high-performance' });
+    info(`WebGPU adapter: ${probe.adapterInfoText} | shader-f16=${probe.hasShaderF16}`);
+    ok(probe.webgpuSupported && Boolean(probe.adapter), 'webgpu-adapter-available', probe.adapterInfoText);
+    if (!probe.adapter) {
+      summaryEl.textContent = 'FINISHED: WebGPU unavailable';
+      console.log('RESULT: FINAL fails=1 skips=0');
+      return;
+    }
+
+    // --- 4. Test EVERY ONNX model (baseline + 11 imported) ---
+    const onnxModels = allModels.filter((m) => m.format === 'onnx' && m.relativePath);
+    const realImg128 = makePatternRgba(128, 128, 'realistic');
+    const animeImg128 = makePatternRgba(128, 128, 'anime');
+    const tiledImg = makePatternRgba(200, 150, 'realistic');
+
+    for (const m of onnxModels) {
+      const mReport = {
+        id: m.id,
+        scale: m.scale,
+        architecture: m.architecture,
+        precision: m.precision,
+        adapter: m.adapter,
+        passed: false,
+      };
+      info(`Testing model: ${m.id} (${m.scale}x ${m.architecture} ${m.precision}) ...`);
+      try {
+        const fetched = await store.fetchAndVerifyModel(m);
+        ok(fetched.sizeBytes === m.downloadSizeBytes, `${m.id}-sha256-and-size`, `${fetched.sizeBytes} B`);
+        mReport.sha256Verified = true;
+
+        // Load on strict WebGPU (cpu output first for CPU Tiled + direct test)
+        const loadRes = await engine.loadModel({
+          modelSpec: m,
+          modelBuffer: fetched.buffer,
+          outputLocation: 'cpu',
+          forceReload: true,
+        });
+        mReport.sessionInitMs = Number(loadRes.sessionInitMs.toFixed(1));
+        mReport.cachedCountAfterLoad = engine.getState().cachedSessionIds.length;
+        ok(engine.getState().cachedSessionIds.length <= 2, `${m.id}-cache-bounded`, `cached=${engine.getState().cachedSessionIds.join(',')}`);
+
+        if (m.adapter === 'animesr-recurrent') {
+          animeAdapter.reset();
+          const seqFrame0 = await animeAdapter.upscaleFrame({
+            rgba: animeImg128,
+            width: 128,
+            height: 128,
+            tileSize: 256,
+            overlap: 16,
+          });
+          const seqFrame1 = await animeAdapter.upscaleFrame({
+            rgba: realImg128,
+            width: 128,
+            height: 128,
+            tileSize: 256,
+            overlap: 16,
+          });
+          const v1 = rgbaVariance(seqFrame1.rgba);
+          const singleOk =
+            seqFrame0.width === 128 * m.scale &&
+            seqFrame0.height === 128 * m.scale &&
+            seqFrame1.width === 128 * m.scale &&
+            seqFrame1.stats.nanCount === 0 &&
+            seqFrame1.stats.infCount === 0 &&
+            v1 > 10;
+          ok(singleOk, `${m.id}-webgpu-recurrent-single`, `${seqFrame1.width}x${seqFrame1.height} infer=${seqFrame1.inferMs.toFixed(1)}ms nan=${seqFrame1.stats.nanCount} var=${v1.toFixed(1)}`);
+          mReport.singleInferMs = Number(seqFrame1.inferMs.toFixed(1));
+
+          // Test multi-tile recurrent (200x150 with tileSize=128, overlap=16 -> 4 tiles, non-aligned width/height!)
+          animeAdapter.reset();
+          const tiled0 = await animeAdapter.upscaleFrame({
+            rgba: tiledImg,
+            width: 200,
+            height: 150,
+            tileSize: 128,
+            overlap: 16,
+          });
+          const tiled1 = await animeAdapter.upscaleFrame({
+            rgba: tiledImg,
+            width: 200,
+            height: 150,
+            tileSize: 128,
+            overlap: 16,
+          });
+          const tiledOk =
+            tiled1.width === 200 * m.scale &&
+            tiled1.height === 150 * m.scale &&
+            tiled1.stats.nanCount === 0 &&
+            tiled1.stats.infCount === 0 &&
+            rgbaVariance(tiled1.rgba) > 10;
+          ok(tiledOk, `${m.id}-webgpu-recurrent-tiled`, `${tiled1.width}x${tiled1.height} tiles=${tiled1.totalTiles} infer=${tiled1.inferMs.toFixed(1)}ms`);
+          mReport.tiledInferMs = Number(tiled1.inferMs.toFixed(1));
+          mReport.passed = singleOk && tiledOk;
+          mReport.gpuTiledPassed = false;
+        } else {
+          const rReal = await engine.upscaleRgba({ rgba: realImg128, width: 128, height: 128 });
+          const rAnime = await engine.upscaleRgba({ rgba: animeImg128, width: 128, height: 128 });
+          const vReal = rgbaVariance(rReal.rgba);
+          const vAnime = rgbaVariance(rAnime.rgba);
+          const singleOk =
+            rReal.width === 128 * m.scale &&
+            rReal.height === 128 * m.scale &&
+            rReal.stats.nanCount === 0 &&
+            rReal.stats.infCount === 0 &&
+            rAnime.stats.nanCount === 0 &&
+            rAnime.stats.infCount === 0 &&
+            vReal > 10 &&
+            vAnime > 10;
+          ok(singleOk, `${m.id}-webgpu-inference`, `${rReal.width}x${rReal.height} real=${rReal.inferMs.toFixed(1)}ms anime=${rAnime.inferMs.toFixed(1)}ms nan=${rReal.stats.nanCount + rAnime.stats.nanCount} var=${vReal.toFixed(1)}`);
+          mReport.singleInferMs = Number(rReal.inferMs.toFixed(1));
+
+          const cpuTiled = await tiledUpscaler.upscaleRgbaTiled({
+            rgba: tiledImg,
+            width: 200,
+            height: 150,
+            scale: m.scale,
+            tileSize: 128,
+            overlap: 16,
+            blendMode: 'linear',
+          });
+          const cpuTiledOk =
+            cpuTiled.width === 200 * m.scale &&
+            cpuTiled.height === 150 * m.scale &&
+            cpuTiled.zeroWeightPixels === 0 &&
+            cpuTiled.stats.nanCount === 0 &&
+            cpuTiled.stats.infCount === 0 &&
+            rgbaVariance(cpuTiled.rgba) > 10;
+          ok(cpuTiledOk, `${m.id}-webgpu-cpu-tiled`, `${cpuTiled.width}x${cpuTiled.height} tiles=${cpuTiled.totalTiles} infer=${cpuTiled.inferMs.toFixed(1)}ms`);
+          mReport.tiledInferMs = Number(cpuTiled.inferMs.toFixed(1));
+
+          // Also test GPU-Buffer Tiled parity against CPU Tiled!
+          await engine.loadModel({
+            modelSpec: m,
+            modelBuffer: fetched.buffer,
+            outputLocation: 'gpu-buffer',
+            forceReload: true,
+          });
+          const gpuTiled = await gpuPipeline.upscaleRgbaGpuTiled({
+            rgba: tiledImg,
+            width: 200,
+            height: 150,
+            scale: m.scale,
+            tileSize: 128,
+            overlap: 16,
+            blendMode: 'linear',
+          });
+          const cmp = compareRgba(cpuTiled.rgba, gpuTiled.rgba);
+          const gpuOk =
+            gpuTiled.width === 200 * m.scale &&
+            gpuTiled.height === 150 * m.scale &&
+            cmp.maxDiff <= 2 &&
+            cmp.psnr >= 50;
+          ok(gpuOk, `${m.id}-webgpu-gpu-tiled-parity`, `${gpuTiled.width}x${gpuTiled.height} maxDiff=${cmp.maxDiff} psnr=${cmp.psnr.toFixed(2)}dB infer=${gpuTiled.inferMs.toFixed(1)}ms`);
+          mReport.gpuTiledInferMs = Number(gpuTiled.inferMs.toFixed(1));
+          mReport.gpuCpuParityPsnr = Number(cmp.psnr.toFixed(2));
+          mReport.gpuTiledPassed = gpuOk;
+          mReport.passed = singleOk && cpuTiledOk && gpuOk;
+        }
+      } catch (err) {
+        mReport.error = err?.message || String(err);
+        result(`${m.id}-webgpu-error`, 'FAIL', mReport.error);
+      }
+      window.__modelReport[m.id] = mReport;
+      tiledUpscaler.releaseBuffers();
+      gpuPipeline.releaseBuffers();
+      animeAdapter.reset();
+    }
+
+    // --- 5. Model Switching & Session Cache Reuse Test ---
+    const mA = getModelById('2x-modernspanimation-v2');
+    const mB = getModelById('2x-openproteus-compact');
+    const bufA = (await store.fetchAndVerifyModel(mA)).buffer;
+    const bufB = (await store.fetchAndVerifyModel(mB)).buffer;
+    await engine.loadModel({ modelSpec: mA, modelBuffer: bufA, outputLocation: 'cpu', forceReload: true });
+    await engine.loadModel({ modelSpec: mB, modelBuffer: bufB, outputLocation: 'cpu', forceReload: true });
+    const switchBack = await engine.loadModel({ modelSpec: mA, outputLocation: 'cpu' });
+    ok(switchBack.cached === true && engine.getActiveModel().id === mA.id, 'session-cache-reuse-switch', `cached=${switchBack.cached} active=${engine.getActiveModel().id}`);
+
+    // --- 6. End-to-End Video Processing & Export across representative architectures & scales ---
+    const srcFile = await loadAssetFile('/test/assets/src-short-24fps.mp4', 'src-short-24fps.mp4');
+    const srcMeta = await inspectVideoFile(srcFile);
+    const mp4Profile = EXPORT_PROFILES.find((p) => p.id === 'mp4-avc');
+    const exportCases = [
+      { id: 'exp-baseline-span-2x', modelId: '2x-modernspanimation-v2', pipeline: 'cpu-tiled' },
+      { id: 'exp-nomos8k-span-4x', modelId: '4x-nomos8k-span-otf-medium', pipeline: 'cpu-tiled' },
+      { id: 'exp-openproteus-compact-2x', modelId: '2x-openproteus-compact', pipeline: 'gpu-tiled' },
+      { id: 'exp-animesr-vsr-4x', modelId: '4x-animesr-v2', pipeline: 'cpu-tiled' },
+    ];
+
+    for (const ec of exportCases) {
+      const m = getModelById(ec.modelId);
+      const outLoc = ec.pipeline === 'gpu-tiled' ? 'gpu-buffer' : 'cpu';
+      const fetched = await store.fetchAndVerifyModel(m);
+      await engine.loadModel({ modelSpec: m, modelBuffer: fetched.buffer, outputLocation: outLoc, forceReload: true });
+      const expCtrl = startVideoExport({
+        file: srcFile,
+        sourceMeta: srcMeta,
+        engine,
+        tiledUpscaler,
+        gpuPipeline,
+        modelScale: m.scale,
+        modelAdapter: m.adapter === 'animesr-recurrent' ? animeAdapter : null,
+        profile: mp4Profile,
+        bitratePreset: 'balanced',
+        pipelineMode: ec.pipeline,
+        tileSize: 256,
+        overlap: 16,
+        blendMode: 'linear',
+        maxQueuedFrames: 2,
+        outputMode: 'memory',
+        allowVideoOnly: false,
+      });
+      const expRes = await expCtrl.done;
+      const expW = srcMeta.displayWidth * m.scale;
+      const expH = srcMeta.displayHeight * m.scale;
+      const expOk =
+        !expRes.cancelled &&
+        expRes.validation?.video?.width === expW &&
+        expRes.validation?.video?.height === expH &&
+        (!srcMeta.hasAudio || Boolean(expRes.validation?.audio)) &&
+        expRes.filename.includes(`_${m.scale}x.`);
+      ok(expOk, ec.id, `${expRes.filename} ${expRes.validation?.video?.width}x${expRes.validation?.video?.height} audio=${Boolean(expRes.validation?.audio)} bytes=${expRes.outputSizeBytes}`);
+      await saveExportBlob(ec.id, mp4Profile.ext, expRes.blob, {
+        expectedWidth: expW,
+        expectedHeight: expH,
+        expectedFrames: srcMeta.totalFrames,
+        expectAudio: srcMeta.hasAudio,
+      });
+    }
+
+    await engine.releaseAllSessions();
+    ok(engine.getState().cachedSessionIds.length === 0, 'sessions-fully-released');
+
+    const fails = results.filter((r) => r.status === 'FAIL').length;
+    const skips = results.filter((r) => r.status === 'SKIP').length;
+    summaryEl.textContent = `FINISHED: ${results.length} checks — ${results.length - fails - skips} passed, ${fails} failed, ${skips} skipped.`;
+    summaryEl.className = fails === 0 ? 'pass' : 'fail';
+    console.log(`RESULT: FINAL fails=${fails} skips=${skips}`);
+  } catch (err) {
+    console.error('HARNESS ERROR', err);
+    line('fail', `HARNESS ERROR: ${err.stack}`);
+    summaryEl.textContent = `FINISHED: HARNESS ERROR ${err.message}`;
+    summaryEl.className = 'fail';
+  }
+})();
+</script>
+</html>

@@ -5,6 +5,13 @@ import {
   probeAllExportProfiles,
 } from './video-encoder.js';
 import { startVideoExport } from './export-pipeline.js';
+import {
+  getAllModels,
+  getCategoryLabel,
+  getDefaultModel,
+  getModelById,
+  isModelSelectable,
+} from './model-registry.js';
 
 // Verified AMD RDNA-3 RIFE v4.9 ensemble reference timings (per interpolated frame).
 const RIFE_BENCHMARKS = [
@@ -184,6 +191,8 @@ export function initVideoUpscaler({
   engine,
   tiledUpscaler,
   gpuPipeline,
+  animeAdapter = null,
+  modelStore = null,
   onLog = () => {},
   onShowError = () => {},
   onClearError = () => {},
@@ -191,6 +200,7 @@ export function initVideoUpscaler({
   onHideWarning = () => {},
   onModelStatusChip = () => {},
 }) {
+  const initialModel = getDefaultModel();
   const state = {
     file: null,
     objectUrl: null,
@@ -205,8 +215,11 @@ export function initVideoUpscaler({
     previewMode: 'upscaled', // 'source' | 'upscaled'
     probedProfiles: [],
     exportBlobUrl: null,
-    exportFilename: 'output_2x.mp4',
+    exportFilename: `output_${initialModel?.scale || 2}x.mp4`,
     lastModelError: null,
+    activeModel: initialModel,
+    activeCategory: 'all',
+    loadingModelId: null,
     uploadToken: 0,
     config: {
       pipeline: 'cpu-tiled',
@@ -260,8 +273,11 @@ export function initVideoUpscaler({
     procCompleteText: document.getElementById('proc-complete-text'),
 
     // Model panel
+    brandMark: document.getElementById('brand-mark'),
+    modelThumb: document.getElementById('model-thumb'),
     modelName: document.getElementById('model-name'),
     modelFile: document.getElementById('model-file'),
+    modelAuthor: document.getElementById('model-author'),
     modelStatus: document.getElementById('model-status'),
     modelScale: document.getElementById('model-scale'),
     modelArch: document.getElementById('model-arch'),
@@ -271,12 +287,22 @@ export function initVideoUpscaler({
     btnLoadModel: document.getElementById('btn-load-model'),
     btnUnloadModel: document.getElementById('btn-unload-model'),
     btnChangeModel: document.getElementById('btn-change-model'),
+    btnSessionOptions: document.getElementById('btn-session-options'),
     modelConfigDrawer: document.getElementById('model-config-drawer'),
+    modelSelect: document.getElementById('model-select'),
     modelPowerPref: document.getElementById('model-power-pref'),
     modelLayout: document.getElementById('model-layout'),
     modelValidation: document.getElementById('model-validation'),
     modelOutputLoc: document.getElementById('model-output-loc'),
     btnApplyModel: document.getElementById('btn-apply-model'),
+
+    // Model browser modal
+    browserModal: document.getElementById('model-browser-modal'),
+    browserClose: document.getElementById('btn-close-browser'),
+    browserClearCache: document.getElementById('btn-clear-model-cache'),
+    browserStorageText: document.getElementById('model-storage-text'),
+    browserFilters: document.getElementById('model-category-filters'),
+    browserGrid: document.getElementById('model-browser-grid'),
 
     // Output settings
     expRes: document.getElementById('exp-res'),
@@ -323,12 +349,30 @@ export function initVideoUpscaler({
     return el.expSelectQuality?.value || 'balanced';
   }
 
+  function getActiveScale() {
+    return Number(state.activeModel?.scale || 2) || 2;
+  }
+
   function getEffectiveOutputSpec() {
-    const scale = 2;
+    const scale = getActiveScale();
     const baseW = state.meta?.displayWidth || 0;
     const baseH = state.meta?.displayHeight || 0;
     const fps = state.meta?.fps || 30;
     return { scale, outW: baseW * scale, outH: baseH * scale, outFps: fps };
+  }
+
+  function syncResolutionLabels() {
+    const scale = getActiveScale();
+    const scaleText = `${scale}×`;
+    if (el.brandMark) el.brandMark.textContent = scaleText;
+    if (el.factorValue) el.factorValue.textContent = scaleText;
+    if (el.modelThumb) el.modelThumb.textContent = scaleText;
+    if (el.modelScale) el.modelScale.textContent = scaleText;
+    if (state.meta) {
+      const outResText = `${state.meta.displayWidth * scale} × ${state.meta.displayHeight * scale}`;
+      el.resOutput.textContent = outResText;
+      el.expRes.textContent = `${outResText} px`;
+    }
   }
 
   function syncPreviewView() {
@@ -353,25 +397,278 @@ export function initVideoUpscaler({
 
   function syncConfigLabels() {
     const c = state.config;
-    const pipeLabel = PIPELINE_LABELS[c.pipeline] || c.pipeline;
+    const isRecurrent = state.activeModel?.adapter === 'animesr-recurrent';
+    const pipeLabel = isRecurrent ? 'Recurrent VSR Tiled' : (PIPELINE_LABELS[c.pipeline] || c.pipeline);
     const blendLabel = BLEND_LABELS[c.blendMode] || c.blendMode;
     el.procPipeline.textContent = `${pipeLabel} · ${c.tileSize}px`;
     el.advSummary.textContent = `${pipeLabel} · ${c.tileSize} px · ${c.overlap} px overlap · ${blendLabel} · Queue ${c.maxQueuedFrames}`;
     el.vidCanvas.classList.toggle('pixelated', c.pixelated);
   }
 
+  function getModelUiStatus(spec, engState = engine.getState()) {
+    if (spec.compatibilityStatus === 'unsupported' || !isModelSelectable(spec)) {
+      return {
+        status: 'unsupported',
+        label: 'Unsupported',
+        tone: 'err',
+      };
+    }
+    if (modelStore?.isDownloading(spec.id)) {
+      return {
+        status: 'downloading',
+        label: 'Downloading…',
+        tone: 'pending',
+      };
+    }
+    if (state.loadingModelId === spec.id || (engState.sessionLoading && state.activeModel?.id === spec.id)) {
+      return {
+        status: 'loading',
+        label: 'Loading…',
+        tone: 'pending',
+      };
+    }
+    if (engState.session && engState.activeModel?.id === spec.id) {
+      return {
+        status: 'loaded',
+        label: 'Loaded',
+        tone: 'ok',
+      };
+    }
+    if (modelStore?.getError(spec.id)) {
+      return {
+        status: 'failed',
+        label: 'Failed',
+        tone: 'err',
+      };
+    }
+    if (spec.bundled || modelStore?.isDownloaded(spec.id)) {
+      return {
+        status: 'downloaded',
+        label: spec.bundled ? 'Bundled' : 'Downloaded',
+        tone: 'ok',
+      };
+    }
+    return {
+      status: 'available',
+      label: 'Available',
+      tone: 'idle',
+    };
+  }
+
+  function syncModelSelectDropdown() {
+    if (!el.modelSelect) return;
+    const available = getAllModels().filter((m) => isModelSelectable(m) && (m.bundled || modelStore?.isDownloaded(m.id)));
+    const prev = state.activeModel?.id || getDefaultModel()?.id;
+    el.modelSelect.innerHTML = '';
+    for (const m of available) {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = `${m.displayName} (${m.scale}× · ${m.precision.toUpperCase()})`;
+      if (m.id === prev) opt.selected = true;
+      el.modelSelect.appendChild(opt);
+    }
+  }
+
+  function renderModelBrowser() {
+    if (!el.browserGrid) return;
+    const engState = engine.getState();
+    const busyAny = state.running || state.exporting;
+    const snap = modelStore ? modelStore.getSnapshot() : { cachedCount: 0, cachedBytes: 0 };
+
+    if (el.browserStorageText) {
+      el.browserStorageText.textContent = `Cache: ${formatBytes(snap.cachedBytes)} · ${snap.cachedCount} downloaded`;
+    }
+    if (el.browserClearCache) {
+      el.browserClearCache.disabled = busyAny || snap.cachedCount === 0;
+    }
+
+    const models = getAllModels().filter((m) => state.activeCategory === 'all' || m.category === state.activeCategory);
+    el.browserGrid.innerHTML = '';
+
+    for (const m of models) {
+      const st = getModelUiStatus(m, engState);
+      const isActive = state.activeModel?.id === m.id;
+      const isCached = Boolean(modelStore?.isDownloaded(m.id));
+      const dlProgress = modelStore?.getDownloadProgress(m.id);
+      const dlErr = modelStore?.getError(m.id);
+
+      const card = document.createElement('article');
+      card.className = 'model-card';
+      if (isActive && st.status !== 'unsupported') card.classList.add('active-model');
+      if (st.status === 'unsupported') card.classList.add('unsupported-model');
+      card.dataset.modelId = m.id;
+
+      const top = document.createElement('div');
+      top.className = 'model-card-top';
+      const titleWrap = document.createElement('div');
+      titleWrap.className = 'model-card-title-wrap';
+      const scaleTag = document.createElement('span');
+      scaleTag.className = 'model-scale-tag';
+      scaleTag.textContent = `${m.scale}×`;
+      const title = document.createElement('h3');
+      title.className = 'model-card-title';
+      title.textContent = m.displayName;
+      title.title = m.displayName;
+      titleWrap.append(scaleTag, title);
+
+      const badge = document.createElement('span');
+      badge.className = `panel-badge ${st.tone}`;
+      badge.textContent = st.label;
+      top.append(titleWrap, badge);
+
+      const desc = document.createElement('p');
+      desc.className = 'model-card-desc';
+      desc.textContent = m.description;
+
+      const specs = document.createElement('div');
+      specs.className = 'model-card-specs';
+      const precLabel = m.precision === 'float16' ? 'FP16' : 'FP32';
+      specs.textContent = `${getCategoryLabel(m.category)} · ${m.architecture} · ${precLabel} · ${formatBytes(m.downloadSizeBytes)}`;
+
+      const attr = document.createElement('div');
+      attr.className = 'model-card-attr';
+      attr.textContent = `${m.author} · License: ${m.license}`;
+
+      card.append(top, desc, specs, attr);
+
+      if (m.adapter === 'animesr-recurrent') {
+        const note = document.createElement('div');
+        note.className = 'model-card-note';
+        note.textContent = 'Recurrent VSR: uses per-tile temporal state (CPU-orchestrated WebGPU).';
+        card.appendChild(note);
+      }
+
+      if (st.status === 'unsupported') {
+        const note = document.createElement('div');
+        note.className = 'model-card-note';
+        note.textContent = m.compatibilityNotes || 'Not supported on WebGPU.';
+        card.appendChild(note);
+      }
+
+      if (st.status === 'downloading' && dlProgress) {
+        const pWrap = document.createElement('div');
+        pWrap.className = 'model-card-progress';
+        const metaRow = document.createElement('div');
+        metaRow.className = 'progress-meta-row';
+        const pct = Math.round(dlProgress.percent || 0);
+        const stageText = dlProgress.stage === 'verifying' ? 'Verifying SHA-256…' : `${pct}%`;
+        metaRow.innerHTML = `<span class="progress-pct">${stageText}</span><span class="progress-frames">${formatBytes(dlProgress.loadedBytes)} / ${formatBytes(dlProgress.totalBytes || m.downloadSizeBytes)}</span>`;
+        const track = document.createElement('div');
+        track.className = 'progress-track';
+        const bar = document.createElement('div');
+        bar.className = 'progress-bar';
+        bar.style.width = `${Math.min(100, Math.max(0, dlProgress.percent || 0)).toFixed(1)}%`;
+        track.appendChild(bar);
+        pWrap.append(metaRow, track);
+        card.appendChild(pWrap);
+      }
+
+      if (st.status === 'failed' && dlErr) {
+        const errDiv = document.createElement('div');
+        errDiv.className = 'model-card-error';
+        errDiv.textContent = dlErr;
+        card.appendChild(errDiv);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'model-card-actions';
+
+      if (st.status === 'unsupported') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-ghost btn-sm';
+        btn.disabled = true;
+        btn.textContent = 'Unavailable on WebGPU';
+        actions.appendChild(btn);
+      } else if (st.status === 'downloading') {
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn btn-danger btn-sm';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.addEventListener('click', () => modelStore?.cancelDownload(m.id));
+        actions.appendChild(cancelBtn);
+      } else if (st.status === 'loading') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-secondary btn-sm';
+        btn.disabled = true;
+        btn.textContent = 'Loading…';
+        actions.appendChild(btn);
+      } else if (st.status === 'loaded') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-secondary btn-sm';
+        btn.disabled = true;
+        btn.textContent = 'Active & Loaded';
+        actions.appendChild(btn);
+        if (isCached && !m.bundled) {
+          const rmBtn = document.createElement('button');
+          rmBtn.type = 'button';
+          rmBtn.className = 'btn btn-ghost btn-sm';
+          rmBtn.disabled = busyAny;
+          rmBtn.textContent = 'Remove';
+          rmBtn.addEventListener('click', () => removeCachedModel(m));
+          actions.appendChild(rmBtn);
+        }
+      } else if (st.status === 'downloaded') {
+        const selBtn = document.createElement('button');
+        selBtn.type = 'button';
+        selBtn.className = isActive ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm';
+        selBtn.disabled = busyAny || !engState.adapter;
+        selBtn.textContent = isActive ? 'Load Active' : 'Select & Load';
+        selBtn.addEventListener('click', () => selectAndLoadModel(m.id));
+        actions.appendChild(selBtn);
+        if (isCached && !m.bundled) {
+          const rmBtn = document.createElement('button');
+          rmBtn.type = 'button';
+          rmBtn.className = 'btn btn-ghost btn-sm';
+          rmBtn.disabled = busyAny;
+          rmBtn.textContent = 'Remove';
+          rmBtn.addEventListener('click', () => removeCachedModel(m));
+          actions.appendChild(rmBtn);
+        }
+      } else {
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'btn btn-primary btn-sm';
+        dlBtn.disabled = busyAny;
+        dlBtn.textContent = st.status === 'failed' ? 'Retry Download' : 'Download';
+        dlBtn.addEventListener('click', () => downloadModelById(m.id));
+        actions.appendChild(dlBtn);
+      }
+
+      card.appendChild(actions);
+      el.browserGrid.appendChild(card);
+    }
+  }
+
   function updateModelUI() {
     const s = engine.getState();
+    const m = state.activeModel || getDefaultModel();
     const busyAny = state.running || state.exporting;
+    const isLoadedForActive = Boolean(s.session && s.activeModel?.id === m.id);
+    const precLabel = m.precision === 'float16' ? 'FP16' : 'FP32';
 
-    el.modelRuns.textContent = String(s.runCount || 0);
-    if (s.session) {
+    el.modelName.textContent = m.displayName;
+    el.modelFile.textContent = m.relativePath ? m.relativePath.split('/').pop() : '—';
+    if (el.modelAuthor) {
+      el.modelAuthor.textContent = `${m.author} · ${m.license} · ${getCategoryLabel(m.category)}`;
+    }
+    el.modelArch.textContent = `${m.architecture} · ${precLabel}`;
+    el.modelRuntime.textContent = m.adapter === 'animesr-recurrent' ? 'WebGPU (VSR)' : 'WebGPU (strict)';
+    el.modelRuns.textContent = String(isLoadedForActive ? (s.runCount || 0) : 0);
+    syncResolutionLabels();
+    syncConfigLabels();
+    syncModelSelectDropdown();
+
+    if (isLoadedForActive) {
       el.modelStatus.textContent = 'Loaded';
       el.modelStatus.className = 'model-status loaded';
-      const sizeStr = s.modelBytes ? formatBytes(s.modelBytes) : '';
+      const sizeStr = s.modelBytes ? formatBytes(s.modelBytes) : formatBytes(m.downloadSizeBytes);
       const initStr = s.sessionInitMs !== null ? `${s.sessionInitMs.toFixed(0)} ms init` : '';
       const locStr = s.sessionConfig.outputLocation === 'gpu-buffer' ? 'gpu-buffer' : 'cpu output';
-      const parts = [sizeStr, initStr, locStr].filter(Boolean).join(' · ');
+      const cachedCount = s.cachedSessionIds?.length || 1;
+      const parts = [sizeStr, initStr, locStr, cachedCount > 1 ? `${cachedCount} cached` : ''].filter(Boolean).join(' · ');
       el.modelNote.textContent = parts ? `WebGPU session ready (${parts}).` : 'WebGPU session ready.';
       el.modelNote.className = 'field-note ok';
       el.btnLoadModel.textContent = 'Reload Model';
@@ -381,10 +678,10 @@ export function initVideoUpscaler({
       el.modelLayout.value = s.sessionConfig.preferredLayout;
       el.modelValidation.value = s.sessionConfig.validationMode;
       el.modelOutputLoc.value = s.sessionConfig.outputLocation;
-    } else if (s.sessionLoading) {
+    } else if (s.sessionLoading || state.loadingModelId === m.id) {
       el.modelStatus.textContent = 'Loading…';
       el.modelStatus.className = 'model-status loading';
-      el.modelNote.textContent = 'Downloading model and compiling WebGPU session…';
+      el.modelNote.textContent = `Loading ${m.displayName} and compiling WebGPU session…`;
       el.modelNote.className = 'field-note';
       el.btnLoadModel.textContent = 'Loading…';
       el.btnUnloadModel.hidden = true;
@@ -396,20 +693,28 @@ export function initVideoUpscaler({
       el.btnLoadModel.textContent = 'Retry Load';
       el.btnUnloadModel.hidden = true;
     } else {
-      el.modelStatus.textContent = 'Not loaded';
+      const readyLocally = m.bundled || modelStore?.isDownloaded(m.id);
+      el.modelStatus.textContent = readyLocally ? 'Ready to load' : 'Not downloaded';
       el.modelStatus.className = 'model-status idle';
       el.modelNote.textContent = s.webgpuSupported && !s.adapter && s.probeError
         ? 'WebGPU adapter unavailable. Model loading requires WebGPU.'
-        : 'Load the verified 2× FP16 model to initialize WebGPU inference.';
+        : readyLocally
+          ? `Load ${m.displayName} (${m.scale}× ${precLabel}) to initialize WebGPU inference.`
+          : `Download ${m.displayName} (${formatBytes(m.downloadSizeBytes)}) from Browse Models.`;
       el.modelNote.className = 'field-note';
-      el.btnLoadModel.textContent = 'Load Model';
+      el.btnLoadModel.textContent = readyLocally ? 'Load Model' : 'Download & Load';
       el.btnUnloadModel.hidden = true;
     }
 
     const canLoad = s.webgpuSupported && Boolean(s.adapter) && !s.sessionLoading && !busyAny;
     el.btnLoadModel.disabled = !canLoad;
     el.btnApplyModel.disabled = !canLoad;
-    el.btnChangeModel.disabled = busyAny || s.sessionLoading;
+    el.btnChangeModel.disabled = busyAny;
+    if (el.btnSessionOptions) el.btnSessionOptions.disabled = busyAny || s.sessionLoading;
+
+    if (el.browserModal && !el.browserModal.hidden) {
+      renderModelBrowser();
+    }
 
     updateButtons();
   }
@@ -495,7 +800,8 @@ export function initVideoUpscaler({
   function updateButtons() {
     const engineState = engine.getState();
     const busyAny = state.running || state.exporting;
-    const hasEngine = Boolean(engineState.session);
+    const hasEngine = Boolean(engineState.session && engineState.activeModel?.id === state.activeModel?.id);
+    const activeScale = getActiveScale();
     const hasVideo = Boolean(state.meta && state.meta.decoderSupported);
     const exportEntry = getSelectedExportEntry();
     const audioBlocked = !exportEntry || !exportEntry.supported || (() => {
@@ -531,15 +837,15 @@ export function initVideoUpscaler({
     } else if (state.exporting) {
       el.procHint.textContent = 'Exporting video locally…';
     } else if (!hasEngine && !hasVideo) {
-      el.procHint.textContent = 'Load the 2× model and upload a video to begin.';
+      el.procHint.textContent = `Load the ${activeScale}× model and upload a video to begin.`;
     } else if (!hasEngine) {
-      el.procHint.textContent = 'Load the 2× model to start upscaling.';
+      el.procHint.textContent = `Load the ${activeScale}× model to start upscaling.`;
     } else if (!hasVideo) {
       el.procHint.textContent = 'Upload an MP4 or WebM video to start upscaling.';
     } else if (state.processingCompleted) {
       el.procHint.textContent = 'Processing finished. You can now export or re-run.';
     } else {
-      el.procHint.textContent = 'Ready to upscale 2× locally.';
+      el.procHint.textContent = `Ready to upscale ${activeScale}× locally.`;
     }
 
     // Export is ONLY available after successful processing.
@@ -730,8 +1036,9 @@ export function initVideoUpscaler({
         : 'Unknown';
       const durText = meta.durationSec !== null ? formatDuration(meta.durationSec) : 'Unknown';
       const sizeText = formatBytes(meta.fileSize);
+      const scale = getActiveScale();
       const resText = `${meta.displayWidth} × ${meta.displayHeight}`;
-      const outResText = `${meta.displayWidth * 2} × ${meta.displayHeight * 2}`;
+      const outResText = `${meta.displayWidth * scale} × ${meta.displayHeight * scale}`;
 
       el.videoName.textContent = meta.fileName;
       el.videoName.title = meta.fileName;
@@ -799,16 +1106,21 @@ export function initVideoUpscaler({
     if (!state.file || !state.meta || !state.meta.decoderSupported) return;
 
     const { pipeline, tileSize, overlap, blendMode, maxQueuedFrames } = state.config;
-    if (!engine.getState().session) {
-      onShowWarning('WebGPU Model Not Loaded', 'Load the 2× WebGPU model before starting upscaling.');
+    const activeModel = state.activeModel || getDefaultModel();
+    const useAnimeAdapter = Boolean(animeAdapter && activeModel?.adapter === 'animesr-recurrent');
+    if (!engine.getState().session || engine.getState().activeModel?.id !== activeModel.id) {
+      onShowWarning('WebGPU Model Not Loaded', `Load ${activeModel.displayName} (${activeModel.scale}×) before starting upscaling.`);
       return;
     }
-    if (pipeline === 'gpu-tiled' && engine.getState().sessionConfig.outputLocation !== 'gpu-buffer') {
+    if (!useAnimeAdapter && pipeline === 'gpu-tiled' && engine.getState().sessionConfig.outputLocation !== 'gpu-buffer') {
       onShowWarning(
         'GPU-Buffer Session Required',
         'Open Advanced Settings and click "Apply Settings" to reinitialize the WebGPU session with gpu-buffer output before using GPU-Buffer Tiled.'
       );
       return;
+    }
+    if (useAnimeAdapter) {
+      animeAdapter.reset();
     }
 
     const abortController = new AbortController();
@@ -854,8 +1166,8 @@ export function initVideoUpscaler({
 
         try {
           const { rgba, width, height } = engine.extractVideoFrameRgba(item.frame);
-          const res = pipeline === 'gpu-tiled'
-            ? await gpuPipeline.upscaleRgbaGpuTiled({
+          const res = useAnimeAdapter
+            ? await animeAdapter.upscaleFrame({
                 rgba,
                 width,
                 height,
@@ -864,16 +1176,31 @@ export function initVideoUpscaler({
                 blendMode,
                 signal: abortController.signal,
               })
-            : await tiledUpscaler.upscaleRgbaTiled({
-                rgba,
-                width,
-                height,
-                tileSize,
-                overlap,
-                blendMode,
-                layoutMode: 'NCHW_HW',
-                signal: abortController.signal,
-              });
+            : pipeline === 'gpu-tiled'
+              ? await gpuPipeline.upscaleRgbaGpuTiled({
+                  rgba,
+                  width,
+                  height,
+                  scale: activeModel.scale,
+                  dtype: activeModel.dtype,
+                  tileSize,
+                  overlap,
+                  blendMode,
+                  signal: abortController.signal,
+                })
+              : await tiledUpscaler.upscaleRgbaTiled({
+                  rgba,
+                  width,
+                  height,
+                  scale: activeModel.scale,
+                  dtype: activeModel.dtype,
+                  spatialAlignment: activeModel.spatialAlignment,
+                  tileSize,
+                  overlap,
+                  blendMode,
+                  layoutMode: 'NCHW_HW',
+                  signal: abortController.signal,
+                });
 
           if (res.cancelled || abortController.signal.aborted) {
             wasCancelled = true;
@@ -921,6 +1248,9 @@ export function initVideoUpscaler({
       state.activeDecode = null;
       state.activeAbort = null;
       state.running = false;
+      if (useAnimeAdapter) {
+        animeAdapter.reset();
+      }
 
       if (wasCancelled) {
         state.processingCompleted = false;
@@ -973,7 +1303,9 @@ export function initVideoUpscaler({
     }
 
     const { pipeline: pipelineMode, tileSize, overlap, blendMode, maxQueuedFrames } = state.config;
-    if (pipelineMode === 'gpu-tiled' && engine.getState().sessionConfig.outputLocation !== 'gpu-buffer') {
+    const activeModel = state.activeModel || getDefaultModel();
+    const useAnimeAdapter = Boolean(animeAdapter && activeModel?.adapter === 'animesr-recurrent');
+    if (!useAnimeAdapter && pipelineMode === 'gpu-tiled' && engine.getState().sessionConfig.outputLocation !== 'gpu-buffer') {
       onShowWarning(
         'GPU-Buffer Session Required',
         'Apply Advanced Settings to initialize the session with gpu-buffer output before exporting with GPU-Buffer Tiled.'
@@ -990,7 +1322,7 @@ export function initVideoUpscaler({
     setBadge(el.expStatusBadge, 'Exporting', 'pending');
     updateButtons();
 
-    onLog(`Starting export: "${state.meta.fileName}" → ${entry.profile.containerLabel} / ${entry.profile.codecLabel} (${bitratePreset})`);
+    onLog(`Starting export: "${state.meta.fileName}" [${activeModel.displayName} ${activeModel.scale}×] → ${entry.profile.containerLabel} / ${entry.profile.codecLabel} (${bitratePreset})`);
 
     const controller = startVideoExport({
       file: state.file,
@@ -998,6 +1330,8 @@ export function initVideoUpscaler({
       engine,
       tiledUpscaler,
       gpuPipeline,
+      modelScale: activeModel.scale,
+      modelAdapter: useAnimeAdapter ? animeAdapter : null,
       profile: entry.profile,
       bitratePreset,
       pipelineMode,
@@ -1096,9 +1430,84 @@ export function initVideoUpscaler({
     onLog(`Downloaded exported video: ${state.exportFilename}`);
   }
 
+  async function downloadModelById(modelId) {
+    const spec = getModelById(modelId);
+    if (!spec || !isModelSelectable(spec) || !modelStore) return;
+    onClearError();
+    try {
+      await modelStore.downloadModel(spec);
+      syncModelSelectDropdown();
+      renderModelBrowser();
+      updateModelUI();
+    } catch (err) {
+      renderModelBrowser();
+      onShowError('Model Download Failed', err?.message || String(err), err);
+    }
+  }
+
+  async function removeCachedModel(spec) {
+    if (!spec || spec.bundled || state.running || state.exporting || !modelStore) return;
+    const s = engine.getState();
+    if (s.session && s.activeModel?.id === spec.id) {
+      await engine.releaseSession();
+    }
+    await modelStore.deleteModel(spec.id);
+    if (state.activeModel?.id === spec.id) {
+      state.processingCompleted = false;
+      resetExportState();
+    }
+    syncModelSelectDropdown();
+    updateModelUI();
+    renderModelBrowser();
+  }
+
+  async function selectAndLoadModel(modelId) {
+    const spec = getModelById(modelId);
+    if (!spec || !isModelSelectable(spec)) {
+      onShowError('Model Unavailable', 'This model is not supported for WebGPU inference.');
+      return;
+    }
+    if (state.running || state.exporting) return;
+
+    const prevId = state.activeModel?.id;
+    const prevScale = state.activeModel?.scale;
+    state.activeModel = spec;
+    state.lastModelError = null;
+    if (prevId !== spec.id) {
+      state.processingCompleted = false;
+      state.hasUpscaledFrame = false;
+      resetExportState();
+      el.procComplete.hidden = true;
+      el.procProgressBar.style.width = '0%';
+      el.procPct.textContent = '0%';
+      el.procStatus.textContent = state.meta ? 'Ready' : 'Idle';
+      setBadge(el.procStatusBadge, state.meta ? 'Ready' : 'Idle', state.meta ? 'ok' : 'idle');
+    }
+
+    syncResolutionLabels();
+    syncConfigLabels();
+    if (spec.adapter === 'animesr-recurrent' && state.config.pipeline === 'gpu-tiled') {
+      state.config.pipeline = 'cpu-tiled';
+      el.advPipeline.value = 'cpu-tiled';
+      el.modelOutputLoc.value = 'cpu';
+      el.advStatus.textContent = 'Switched to CPU-orchestrated recurrent VSR pipeline for AnimeSR.';
+    }
+    updateModelUI();
+
+    const desiredOutLoc = spec.adapter === 'animesr-recurrent'
+      ? 'cpu'
+      : (state.config.pipeline === 'gpu-tiled' ? 'gpu-buffer' : 'cpu');
+
+    await loadModel({ modelSpec: spec, outputLocation: desiredOutLoc });
+    if (state.meta && prevScale !== spec.scale) {
+      await refreshExportProfiles();
+    }
+  }
+
   async function loadModel(customOptions = null) {
     onClearError();
     state.lastModelError = null;
+    const targetSpec = customOptions?.modelSpec || state.activeModel || getDefaultModel();
     const s = engine.getState();
     if (!s.webgpuSupported || !s.adapter) {
       const msg = 'WebGPU adapter is unavailable. Strict WebGPU mode forbids CPU/WASM fallback.';
@@ -1108,25 +1517,61 @@ export function initVideoUpscaler({
       return;
     }
 
+    state.loadingModelId = targetSpec.id;
+    updateModelUI();
+
     try {
       tiledUpscaler.releaseBuffers();
       gpuPipeline?.releaseBuffers?.();
-      if (customOptions) {
-        await engine.loadModel(customOptions);
-      } else {
-        await engine.loadModel({ forceReload: Boolean(s.session) });
+      animeAdapter?.reset?.();
+
+      let modelBuffer = null;
+      if (modelStore) {
+        if (targetSpec.bundled) {
+          const verified = await modelStore.fetchAndVerifyModel(targetSpec);
+          modelBuffer = verified.buffer;
+        } else {
+          let cached = await modelStore.getCachedModelBuffer(targetSpec);
+          if (!cached) {
+            const dl = await modelStore.downloadModel(targetSpec);
+            if (dl?.cancelled) {
+              state.loadingModelId = null;
+              updateModelUI();
+              return;
+            }
+            cached = dl;
+          }
+          modelBuffer = cached.buffer;
+        }
       }
+
+      const opts = {
+        ...(customOptions || {}),
+        modelSpec: targetSpec,
+        modelBuffer,
+      };
+      if (customOptions?.forceReload === undefined && s.session && s.activeModel?.id === targetSpec.id && !customOptions?.modelSpec) {
+        opts.forceReload = true;
+      }
+
+      await engine.loadModel(opts);
+      state.activeModel = targetSpec;
       state.lastModelError = null;
+      state.loadingModelId = null;
       updateModelUI();
       if (state.meta) {
         refreshAudioCompatUI();
       }
+      if (el.browserModal && !el.browserModal.hidden) {
+        renderModelBrowser();
+      }
     } catch (err) {
+      state.loadingModelId = null;
       const hint = engine.extractOrtErrorHint(err);
-      state.lastModelError = hint;
+      state.lastModelError = err?.message || hint;
       onModelStatusChip('Model: Load Failed', 'err');
       updateModelUI();
-      onShowError('Model Load Failed', hint, err);
+      onShowError('Model Load Failed', `${err?.message || hint}`, err);
     }
   }
 
@@ -1134,19 +1579,23 @@ export function initVideoUpscaler({
     if (state.running || state.exporting) return;
     tiledUpscaler.releaseBuffers();
     gpuPipeline?.releaseBuffers?.();
-    await engine.releaseSession();
+    animeAdapter?.reset?.();
+    await engine.releaseAllSessions();
     state.lastModelError = null;
-    onLog('WebGPU model session unloaded.');
+    onLog('All WebGPU model sessions unloaded.');
     updateModelUI();
   }
 
   async function applyModelOptions() {
+    const selectedId = el.modelSelect?.value || state.activeModel?.id;
+    const spec = getModelById(selectedId) || state.activeModel || getDefaultModel();
     const powerPreference = el.modelPowerPref.value;
     const preferredLayout = el.modelLayout.value;
     const validationMode = el.modelValidation.value;
-    const outputLocation = el.modelOutputLoc.value;
+    const outputLocation = spec.adapter === 'animesr-recurrent' ? 'cpu' : el.modelOutputLoc.value;
 
     await loadModel({
+      modelSpec: spec,
       powerPreference,
       preferredLayout,
       validationMode,
@@ -1166,8 +1615,21 @@ export function initVideoUpscaler({
     }
   }
 
+  function openModelBrowser() {
+    if (!el.browserModal || state.running || state.exporting) return;
+    renderModelBrowser();
+    el.browserModal.hidden = false;
+    el.btnChangeModel.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeModelBrowser() {
+    if (!el.browserModal) return;
+    el.browserModal.hidden = true;
+    el.btnChangeModel.setAttribute('aria-expanded', 'false');
+  }
+
   async function applyAdvancedSettings() {
-    const pipeline = el.advPipeline.value || 'cpu-tiled';
+    let pipeline = el.advPipeline.value || 'cpu-tiled';
     const tileSize = Number.parseInt(el.advTileSize.value, 10) || 256;
     const rawOv = Number.parseInt(el.advOverlap.value, 10);
     const overlap = Number.isNaN(rawOv) ? 16 : rawOv;
@@ -1180,11 +1642,21 @@ export function initVideoUpscaler({
       return;
     }
 
+    const isRecurrent = state.activeModel?.adapter === 'animesr-recurrent';
+    if (isRecurrent && pipeline === 'gpu-tiled') {
+      pipeline = 'cpu-tiled';
+      el.advPipeline.value = 'cpu-tiled';
+      onShowWarning(
+        'GPU-Buffer Tiled Unavailable for AnimeSR',
+        'AnimeSR v2 uses recurrent temporal state across frames and runs via CPU-orchestrated WebGPU inference instead of the single-image WGSL tiled shader.'
+      );
+    }
+
     state.config = { pipeline, tileSize, overlap, blendMode, maxQueuedFrames, pixelated };
     syncConfigLabels();
 
     const s = engine.getState();
-    const desiredOutputLoc = pipeline === 'gpu-tiled' ? 'gpu-buffer' : 'cpu';
+    const desiredOutputLoc = !isRecurrent && pipeline === 'gpu-tiled' ? 'gpu-buffer' : 'cpu';
 
     if (s.session && s.sessionConfig.outputLocation !== desiredOutputLoc) {
       el.advStatus.textContent = `Reinitializing session (${desiredOutputLoc})…`;
@@ -1291,13 +1763,56 @@ export function initVideoUpscaler({
   // Model controls
   el.btnLoadModel.addEventListener('click', () => loadModel());
   el.btnUnloadModel.addEventListener('click', unloadModel);
-  el.btnChangeModel.addEventListener('click', () => {
+  el.btnChangeModel.addEventListener('click', openModelBrowser);
+  el.btnSessionOptions?.addEventListener('click', () => {
     const open = el.modelConfigDrawer.hidden;
     el.modelConfigDrawer.hidden = !open;
-    el.btnChangeModel.setAttribute('aria-expanded', String(open));
-    el.btnChangeModel.textContent = open ? 'Close' : 'Change Model';
+    el.btnSessionOptions.setAttribute('aria-expanded', String(open));
+    el.btnSessionOptions.textContent = open ? 'Hide Session Options' : 'Session Options';
   });
   el.btnApplyModel.addEventListener('click', applyModelOptions);
+
+  // Model browser modal
+  el.browserClose?.addEventListener('click', closeModelBrowser);
+  el.browserModal?.addEventListener('click', (e) => {
+    if (e.target === el.browserModal) closeModelBrowser();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && el.browserModal && !el.browserModal.hidden) {
+      closeModelBrowser();
+    }
+  });
+  el.browserClearCache?.addEventListener('click', async () => {
+    if (!modelStore || state.running || state.exporting) return;
+    await modelStore.clearAll();
+    const s = engine.getState();
+    if (s.session && !s.activeModel?.bundled) {
+      await engine.releaseAllSessions();
+    }
+    syncModelSelectDropdown();
+    renderModelBrowser();
+    updateModelUI();
+  });
+  el.browserFilters?.querySelectorAll('.filter-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      state.activeCategory = chip.dataset.category || 'all';
+      el.browserFilters.querySelectorAll('.filter-chip').forEach((c) => {
+        const active = c === chip;
+        c.classList.toggle('active', active);
+        c.setAttribute('aria-selected', String(active));
+      });
+      renderModelBrowser();
+    });
+  });
+
+  if (modelStore) {
+    modelStore.subscribe(() => {
+      syncModelSelectDropdown();
+      if (el.browserModal && !el.browserModal.hidden) {
+        renderModelBrowser();
+      }
+    });
+  }
 
   // Advanced settings
   el.advPixelated.addEventListener('change', () => {
@@ -1307,6 +1822,7 @@ export function initVideoUpscaler({
   el.btnApplyAdvanced.addEventListener('click', applyAdvancedSettings);
 
   engine.subscribe(updateModelUI);
+  syncResolutionLabels();
   syncConfigLabels();
   refreshAudioCompatUI();
   updateModelUI();
@@ -1319,6 +1835,7 @@ export function initVideoUpscaler({
     if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
     tiledUpscaler.releaseBuffers();
     gpuPipeline?.releaseBuffers?.();
+    animeAdapter?.reset?.();
     engine.releaseScratchBuffers();
   });
 }

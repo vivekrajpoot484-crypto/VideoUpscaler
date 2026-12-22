@@ -109,6 +109,8 @@ export function startVideoExport({
   tiledUpscaler,
   gpuPipeline,
   profile,
+  modelScale = null,
+  modelAdapter = null,
   bitratePreset = 'balanced',
   pipelineMode = 'cpu-tiled',
   tileSize = 256,
@@ -285,6 +287,7 @@ export function startVideoExport({
     }
     tiledUpscaler?.releaseBuffers?.();
     gpuPipeline?.releaseBuffers?.();
+    modelAdapter?.reset?.();
     interpolator?.release?.();
     emitProgress();
     onLog('Export cancelled; decoder, encoder, muxer, queues, and temporary buffers released.');
@@ -343,7 +346,15 @@ export function startVideoExport({
           throw new Error(`Unknown interpolationMode "${interpolationMode}".`);
         }
       }
-      if (needsUpscaleSession && pipelineMode === 'gpu-tiled' && engine.getState().sessionConfig.outputLocation !== 'gpu-buffer') {
+      const activeModel = engine?.getState?.()?.activeModel || null;
+      const activeScale = Number(modelScale ?? activeModel?.scale ?? 2) || 2;
+      const activeDtype = activeModel?.dtype || 'float16';
+      const activeAlign = Number(activeModel?.spatialAlignment ?? 1) || 1;
+      const useCustomAdapter = Boolean(modelAdapter && activeModel?.adapter === 'animesr-recurrent');
+      if (useCustomAdapter) {
+        modelAdapter.reset();
+      }
+      if (needsUpscaleSession && !useCustomAdapter && pipelineMode === 'gpu-tiled' && engine.getState().sessionConfig.outputLocation !== 'gpu-buffer') {
         throw new Error(
           'GPU-buffer tiled pipeline requires the session to be initialized with outputLocation="gpu-buffer" in the Performance & Benchmark tab.'
         );
@@ -354,9 +365,9 @@ export function startVideoExport({
 
       // Interpolation changes the effective output resolution and frame count:
       // - interpolate-only: encode at source resolution (no upscaler involved).
-      // - interpolate-then-upscale: reuse the existing 2x upscaler after RIFE.
-      // - interpolation off: existing 2x upscale behavior unchanged.
-      const interpolateScale = interpolation ? (interpolationMode === 'interpolate-only' ? 1 : 2) : 2;
+      // - interpolate-then-upscale: reuse the active upscaler after RIFE.
+      // - interpolation off: upscale using active model scale factor.
+      const interpolateScale = interpolation ? (interpolationMode === 'interpolate-only' ? 1 : activeScale) : activeScale;
       outW = sourceMeta.displayWidth * interpolateScale;
       outH = sourceMeta.displayHeight * interpolateScale;
       estimatedOutputFrames = interpolation
@@ -640,12 +651,31 @@ export function startVideoExport({
         if (needsUpscaleSession) {
           subStage = 'upscaling';
           emitProgress();
-          const upscaleRes =
-            pipelineMode === 'gpu-tiled'
+          const upscaleRes = useCustomAdapter
+            ? await modelAdapter.upscaleFrame({
+                rgba,
+                width: encW,
+                height: encH,
+                tileSize,
+                overlap,
+                blendMode,
+                signal: abortController.signal,
+                onProgress(p) {
+                  emitProgress({
+                    currentTile: p.tilesCompleted,
+                    totalTiles: p.totalTiles,
+                    interpolatedFrames,
+                    interpolationCuts,
+                  });
+                },
+              })
+            : pipelineMode === 'gpu-tiled'
               ? await gpuPipeline.upscaleRgbaGpuTiled({
                   rgba,
                   width: encW,
                   height: encH,
+                  scale: activeScale,
+                  dtype: activeDtype,
                   tileSize,
                   overlap,
                   blendMode,
@@ -663,6 +693,9 @@ export function startVideoExport({
                   rgba,
                   width: encW,
                   height: encH,
+                  scale: activeScale,
+                  dtype: activeDtype,
+                  spatialAlignment: activeAlign,
                   tileSize,
                   overlap,
                   blendMode,
@@ -931,8 +964,8 @@ export function startVideoExport({
       stage = 'completed';
       const baseName = file.name.replace(/\.[^.]+$/, '') || 'video';
       const modeSuffix = interpolation
-        ? (interpolationMode === 'interpolate-only' ? '_2xfps' : '_2x_2xfps')
-        : '_2x';
+        ? (interpolationMode === 'interpolate-only' ? '_2xfps' : `_${activeScale}x_2xfps`)
+        : `_${activeScale}x`;
       const filename = fileHandle?.name || `${baseName}${modeSuffix}.${profile.ext}`;
       emitProgress({
         outputWidth: outW,
@@ -1015,6 +1048,9 @@ export function startVideoExport({
       if (stage === 'cancelled' || stage === 'error') {
         tiledUpscaler?.releaseBuffers?.();
         gpuPipeline?.releaseBuffers?.();
+        modelAdapter?.reset?.();
+      } else if (modelAdapter) {
+        modelAdapter?.reset?.();
       }
     }
   })();

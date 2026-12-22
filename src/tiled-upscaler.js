@@ -170,23 +170,43 @@ export function buildAxisWeights(outLen, leftOverlapOut, rightOverlapOut, blendM
 /**
  * Copy a rectangular RGBA tile from the full source frame into a reusable buffer.
  */
-function extractTileRgba(srcRgba, srcW, tile, dstBuf) {
-  const rowBytes = tile.width * 4;
+function extractTileRgba(srcRgba, srcW, tile, dstBuf, padW = tile.width, padH = tile.height) {
   const srcStride = srcW * 4;
-  for (let r = 0; r < tile.height; r += 1) {
-    const srcOffset = (tile.y + r) * srcStride + tile.x * 4;
-    dstBuf.set(srcRgba.subarray(srcOffset, srcOffset + rowBytes), r * rowBytes);
+  if (padW === tile.width && padH === tile.height) {
+    const rowBytes = tile.width * 4;
+    for (let r = 0; r < tile.height; r += 1) {
+      const srcOffset = (tile.y + r) * srcStride + tile.x * 4;
+      dstBuf.set(srcRgba.subarray(srcOffset, srcOffset + rowBytes), r * rowBytes);
+    }
+    return;
+  }
+  // Edge-replicate padding when tile dims must satisfy spatial alignment.
+  for (let r = 0; r < padH; r += 1) {
+    const sr = tile.y + Math.min(r, tile.height - 1);
+    const dstRow = r * padW * 4;
+    for (let c = 0; c < padW; c += 1) {
+      const sc = tile.x + Math.min(c, tile.width - 1);
+      const sOff = sr * srcStride + sc * 4;
+      const dOff = dstRow + c * 4;
+      dstBuf[dOff] = srcRgba[sOff];
+      dstBuf[dOff + 1] = srcRgba[sOff + 1];
+      dstBuf[dOff + 2] = srcRgba[sOff + 2];
+      dstBuf[dOff + 3] = srcRgba[sOff + 3];
+    }
   }
 }
 
 /**
- * Blend a single float16 tile output into the rolling float32 row-band
- * accumulator without rounding intermediate pixels to uint8.
+ * Blend a single float16 or float32 tile output into the rolling float32
+ * row-band accumulator without rounding intermediate pixels to uint8.
  */
 function accumulateTileIntoBand({
   outputData,
+  outType = 'float16',
   outTileW,
   outTileH,
+  outStrideW = outTileW,
+  outPadH = outTileH,
   bandRgb,
   bandWeight,
   bandWidth,
@@ -197,14 +217,15 @@ function accumulateTileIntoBand({
   weightsY,
   stats,
 }) {
-  const spatial = outTileW * outTileH;
+  const spatial = outStrideW * outPadH;
   const localY0 = tileOutY - bandBaseY;
+  const isF16 = outType === 'float16';
 
   for (let r = 0; r < outTileH; r += 1) {
     const wy = weightsY[r];
     if (wy === 0) continue;
     const bandRowOffset = (localY0 + r) * bandWidth + tileOutX;
-    const srcRowOffset = r * outTileW;
+    const srcRowOffset = r * outStrideW;
 
     for (let c = 0; c < outTileW; c += 1) {
       const wx = weightsX[c];
@@ -212,9 +233,9 @@ function accumulateTileIntoBand({
       const w = wx * wy;
       const srcPx = srcRowOffset + c;
 
-      const rRaw = readFloat16(outputData, srcPx);
-      const gRaw = readFloat16(outputData, spatial + srcPx);
-      const bRaw = readFloat16(outputData, 2 * spatial + srcPx);
+      const rRaw = isF16 ? readFloat16(outputData, srcPx) : outputData[srcPx];
+      const gRaw = isF16 ? readFloat16(outputData, spatial + srcPx) : outputData[spatial + srcPx];
+      const bRaw = isF16 ? readFloat16(outputData, 2 * spatial + srcPx) : outputData[2 * spatial + srcPx];
 
       const rf = Number.isFinite(rRaw) ? rRaw : (Number.isNaN(rRaw) ? (stats.nanCount += 1, 0) : (stats.infCount += 1, 0));
       const gf = Number.isFinite(gRaw) ? gRaw : (Number.isNaN(gRaw) ? (stats.nanCount += 1, 0) : (stats.infCount += 1, 0));
@@ -339,6 +360,9 @@ export function createTiledUpscaler(engine) {
     rgba,
     width,
     height,
+    scale = null,
+    dtype = null,
+    spatialAlignment = null,
     tileSize = DEFAULT_TILE_SIZE,
     overlap = DEFAULT_OVERLAP,
     blendMode = 'linear',
@@ -346,23 +370,32 @@ export function createTiledUpscaler(engine) {
     signal = null,
     onProgress = null,
   }) {
-    if (!engine.getState().session) {
+    const engState = engine.getState();
+    if (!engState.session) {
       throw new Error('Model session is not loaded. Load the WebGPU model first.');
     }
     if (signal?.aborted) {
       return { cancelled: true, tilesCompleted: 0, totalTiles: 0 };
     }
 
+    const activeScale = Number(scale ?? engState.activeModel?.scale ?? MODEL_SCALE) || MODEL_SCALE;
+    const activeDtype = dtype || engState.activeModel?.dtype || 'float16';
+    const align = Math.max(1, Number(spatialAlignment ?? engState.activeModel?.spatialAlignment ?? 1) || 1);
+
     const grid = computeTileGrid(width, height, tileSize, overlap);
-    const outW = width * MODEL_SCALE;
-    const outH = height * MODEL_SCALE;
-    const outTileW = grid.tileWidth * MODEL_SCALE;
-    const outTileH = grid.tileHeight * MODEL_SCALE;
+    const padTileW = align > 1 ? Math.ceil(grid.tileWidth / align) * align : grid.tileWidth;
+    const padTileH = align > 1 ? Math.ceil(grid.tileHeight / align) * align : grid.tileHeight;
+    const outW = width * activeScale;
+    const outH = height * activeScale;
+    const outTileW = grid.tileWidth * activeScale;
+    const outTileH = grid.tileHeight * activeScale;
+    const outPadW = padTileW * activeScale;
+    const outPadH = padTileH * activeScale;
     const bandHeight = outTileH;
 
     let outRgba;
     try {
-      ensureBuffers(grid.tileWidth, grid.tileHeight, outW, bandHeight);
+      ensureBuffers(padTileW, padTileH, outW, bandHeight);
       outRgba = new Uint8ClampedArray(outW * outH * 4);
     } catch (allocErr) {
       releaseBuffers();
@@ -393,9 +426,9 @@ export function createTiledUpscaler(engine) {
     let zeroWeightPixels = 0;
     let firstInDims = null;
     let firstOutDims = null;
-    let inType = 'float16';
-    let outType = 'float16';
-    let lastRunCount = engine.getState().runCount;
+    let inType = activeDtype;
+    let outType = activeDtype;
+    let lastRunCount = engState.runCount;
     let bandBaseY = 0;
 
     // Cache weight arrays by (len, leftOv, rightOv) since most interior tiles share identical geometry.
@@ -427,31 +460,32 @@ export function createTiledUpscaler(engine) {
 
           const tile = row[tx];
           const tc0 = performance.now();
-          extractTileRgba(rgba, width, tile, tileInputBuf);
+          extractTileRgba(rgba, width, tile, tileInputBuf, padTileW, padTileH);
           const tc1 = performance.now();
           totalPreprocessMs += tc1 - tc0;
 
           const weightsX = getWeights(
             outTileW,
-            tile.leftOverlap * MODEL_SCALE,
-            tile.rightOverlap * MODEL_SCALE
+            tile.leftOverlap * activeScale,
+            tile.rightOverlap * activeScale
           );
           const weightsY = getWeights(
             outTileH,
-            tile.topOverlap * MODEL_SCALE,
-            tile.bottomOverlap * MODEL_SCALE
+            tile.topOverlap * activeScale,
+            tile.bottomOverlap * activeScale
           );
 
           const tileRes = await engine.runWithRawOutput({
             rgba: tileInputBuf,
-            width: tile.width,
-            height: tile.height,
+            width: padTileW,
+            height: padTileH,
             layoutMode,
+            dtype: activeDtype,
             onOutput(outputData, meta) {
               const [n, c, oh, ow] = meta.outDims;
-              if (n !== 1 || c !== 3 || oh !== tile.height * MODEL_SCALE || ow !== tile.width * MODEL_SCALE) {
+              if (n !== 1 || c !== 3 || oh !== outPadH || ow !== outPadW) {
                 throw new Error(
-                  `Tile #${tile.index} produced unexpected dims [${meta.outDims.join(', ')}] (expected [1, 3, ${tile.height * MODEL_SCALE}, ${tile.width * MODEL_SCALE}]).`
+                  `Tile #${tile.index} produced unexpected dims [${meta.outDims.join(', ')}] (expected [1, 3, ${outPadH}, ${outPadW}]).`
                 );
               }
               if (signal?.aborted) {
@@ -460,14 +494,17 @@ export function createTiledUpscaler(engine) {
               const tb0 = performance.now();
               accumulateTileIntoBand({
                 outputData,
-                outTileW: ow,
-                outTileH: oh,
+                outType: meta.outType,
+                outTileW,
+                outTileH,
+                outStrideW: ow,
+                outPadH: oh,
                 bandRgb,
                 bandWeight,
                 bandWidth: outW,
                 bandBaseY,
-                tileOutX: tile.x * MODEL_SCALE,
-                tileOutY: tile.y * MODEL_SCALE,
+                tileOutX: tile.x * activeScale,
+                tileOutY: tile.y * activeScale,
                 weightsX,
                 weightsY,
                 stats,
@@ -515,7 +552,7 @@ export function createTiledUpscaler(engine) {
         }
 
         // Flush finalized rows before advancing to next tile row.
-        const nextRowOutY = ty < grid.rowCount - 1 ? grid.ys[ty + 1] * MODEL_SCALE : outH;
+        const nextRowOutY = ty < grid.rowCount - 1 ? grid.ys[ty + 1] * activeScale : outH;
         const tr0 = performance.now();
         zeroWeightPixels += flushBandRows({
           bandRgb,

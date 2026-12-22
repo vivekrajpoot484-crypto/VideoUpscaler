@@ -1,0 +1,1703 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-21T09:31:12Z",
+  "defaultModelId": "2x-modernspanimation-v2",
+  "models": [
+    {
+      "id": "2x-modernspanimation-v2",
+      "displayName": "ModernSpanimationV2",
+      "shortName": "Spanimation V2",
+      "description": "Verified baseline 2\u00d7 upscaler for modern digital animation and anime video, trained with compression, blur, and un-sharpening degradations.",
+      "author": "TNTwise",
+      "architecture": "SPAN",
+      "scale": 2,
+      "category": "animation",
+      "tags": [
+        "animation",
+        "anime",
+        "baseline",
+        "fast"
+      ],
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/2x_ModernSpanimationV2.onnx",
+      "bundled": true,
+      "downloadSizeBytes": 840525,
+      "sha256": "a6e047eef49ae0ad6652e67faabf70681eb96f564b0c7f7ea11b62e733feeee2",
+      "sourceUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/tag/models",
+      "weightsUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/2x_ModernSpanimationV2_clamp_op20_fp16_onnxslim.onnx",
+      "license": "MIT",
+      "attribution": "Model & weights by TNTwise (REAL-Video-Enhancer). Pre-bundled verified baseline.",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "adapter": "sisr-tiled",
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "spatialAlignment": 1,
+      "tileCompatible": true,
+      "gpuTiledCompatible": true,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "out_height",
+            "out_width"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified baseline model (CPU Tiled & GPU-Buffer Tiled, MP4/WebM export).",
+      "conversion": {
+        "sourceFormat": "onnx (upstream fp16)",
+        "opset": 20,
+        "irVersion": 10
+      }
+    },
+    {
+      "id": "4x-spankendata",
+      "displayName": "4x-SPANkendata",
+      "shortName": "SPANkendata",
+      "description": "4\u00d7 realistic and general-purpose upscaler trained on high-quality images with bicubic/CAR downscaling. Best for clean, sharp sources.",
+      "author": "crustaceous-d",
+      "architecture": "SPAN",
+      "category": "general",
+      "tags": [
+        "realistic",
+        "photo",
+        "clean-source",
+        "4x"
+      ],
+      "sourceUrl": "https://github.com/terrainer/AI-Upscaling-Models/tree/main/4xSPANkendata",
+      "license": "CC-BY-SA-4.0",
+      "attribution": "4x-SPANkendata by crustaceous-d (CC-BY-SA-4.0). Official FP32 ONNX converted to FP16.",
+      "tileCompatible": true,
+      "gpuTiledCompatible": true,
+      "spatialAlignment": 1,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "adapter": "sisr-tiled",
+      "scale": 4,
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/4x-spankendata/4x-spankendata_fp16.onnx",
+      "fp32FallbackPath": "upscale/4x-spankendata/4x-spankendata_fp32.onnx",
+      "bundled": false,
+      "downloadSizeBytes": 876917,
+      "fp32SizeBytes": 1729527,
+      "sha256": "2a570eb44605fe7df0c96f059d299132dbadd0e1540cca64872a6f7560889a10",
+      "fp32Sha256": "d89fc0a17bb72c98f8fd3d1ba4abac65b996da99b08df2d1de661f9d38ee3417",
+      "weightsUrl": "https://raw.githubusercontent.com/terrainer/AI-Upscaling-Models/main/4xSPANkendata/4xSPANkendata_fp32.onnx",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "width",
+            "height"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "width",
+            "height"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified via live WebGPU inference + tiled + GPU-Buffer parity + video export tests. SHA-256 verified.",
+      "conversion": {
+        "opset": 17,
+        "irVersion": 8,
+        "nodes": 73,
+        "ops": [
+          "Add",
+          "Concat",
+          "Conv",
+          "DepthToSpace",
+          "Mul",
+          "Sigmoid",
+          "Sub"
+        ],
+        "parity": {
+          "realistic": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.005903154611587524,
+              "mean_abs_err": 0.0003956526031743124,
+              "psnr_db": 65.407,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.17041015625,
+              "out_max": 1.091796875
+            }
+          },
+          "anime": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0014458894729614258,
+              "mean_abs_err": 0.0001466256341634183,
+              "psnr_db": 74.64,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.378662109375,
+              "out_max": 1.3125
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "4x-nomos8k-span-otf-weak",
+      "displayName": "4x-Nomos8k SPAN (Weak)",
+      "shortName": "Nomos8k Weak",
+      "description": "4\u00d7 realistic photography/video upscaler trained on Nomos8k with light on-the-fly degradations. Best for high-quality live-action sources.",
+      "author": "Philip Hofmann (Phhofm)",
+      "architecture": "SPAN",
+      "category": "general",
+      "tags": [
+        "realistic",
+        "high-quality",
+        "4x"
+      ],
+      "sourceUrl": "https://github.com/Phhofm/models",
+      "license": "CC-BY-4.0",
+      "attribution": "4xNomos8k_span_otf_weak by Philip Hofmann / Phhofm (CC-BY-4.0), distributed via TNTwise/real-video-enhancer-models.",
+      "tileCompatible": true,
+      "gpuTiledCompatible": true,
+      "spatialAlignment": 1,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "adapter": "sisr-tiled",
+      "scale": 4,
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/4x-nomos8k-span-otf-weak/4x-nomos8k-span-otf-weak_fp16.onnx",
+      "fp32FallbackPath": "upscale/4x-nomos8k-span-otf-weak/4x-nomos8k-span-otf-weak_fp32.onnx",
+      "bundled": false,
+      "downloadSizeBytes": 880821,
+      "fp32SizeBytes": 1733435,
+      "sha256": "feac8def1c1a63b099f8dca05acbc6c6a9b9f5276e082efe4320addf9be007a5",
+      "fp32Sha256": "17112d843b9acc7d20816caeee757501712704e27fb8f121e15d900c7248b01f",
+      "weightsUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/4xNomos8k_span_otf_weak_no_update_params.pth",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "out_height",
+            "out_width"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified via live WebGPU inference + tiled + GPU-Buffer parity + video export tests. SHA-256 verified.",
+      "conversion": {
+        "opset": 20,
+        "irVersion": 9,
+        "nodes": 76,
+        "ops": [
+          "Add",
+          "Clip",
+          "Concat",
+          "Conv",
+          "DepthToSpace",
+          "Mul",
+          "Sigmoid",
+          "Sub"
+        ],
+        "parity": {
+          "realistic": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0015410184860229492,
+              "mean_abs_err": 0.00016855018911125322,
+              "psnr_db": 73.352,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 3.159046173095703e-06,
+              "mean_abs_err": 1.9357032228957868e-07,
+              "psnr_db": 131.147,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.0015401840209960938,
+              "mean_abs_err": 0.00016854750763147427,
+              "psnr_db": 73.352,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          },
+          "anime": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0014577507972717285,
+              "mean_abs_err": 0.00019637253116873885,
+              "psnr_db": 71.651,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 7.569789886474609e-06,
+              "mean_abs_err": 2.559552854108915e-07,
+              "psnr_db": 127.609,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.001458883285522461,
+              "mean_abs_err": 0.0001963303620205655,
+              "psnr_db": 71.654,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "4x-nomos8k-span-otf-medium",
+      "displayName": "4x-Nomos8k SPAN (Medium)",
+      "shortName": "Nomos8k Medium",
+      "description": "4\u00d7 realistic upscaler trained on Nomos8k with moderate compression/blur degradations. Balanced choice for medium-quality live-action video.",
+      "author": "Philip Hofmann (Phhofm)",
+      "architecture": "SPAN",
+      "category": "general",
+      "tags": [
+        "realistic",
+        "medium-quality",
+        "4x"
+      ],
+      "sourceUrl": "https://github.com/Phhofm/models",
+      "license": "CC-BY-4.0",
+      "attribution": "4xNomos8k_span_otf_medium by Philip Hofmann / Phhofm (CC-BY-4.0), distributed via TNTwise/real-video-enhancer-models.",
+      "tileCompatible": true,
+      "gpuTiledCompatible": true,
+      "spatialAlignment": 1,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "adapter": "sisr-tiled",
+      "scale": 4,
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/4x-nomos8k-span-otf-medium/4x-nomos8k-span-otf-medium_fp16.onnx",
+      "fp32FallbackPath": "upscale/4x-nomos8k-span-otf-medium/4x-nomos8k-span-otf-medium_fp32.onnx",
+      "bundled": false,
+      "downloadSizeBytes": 880821,
+      "fp32SizeBytes": 1733435,
+      "sha256": "6633b9570ef78ae064f89bda6e58fa6e2a66d893cdf92bea7da374f5519cdc3b",
+      "fp32Sha256": "4ce9114adc90f4704c4ba10dabe63e880faec0f9ed2c40802d48867328d33fea",
+      "weightsUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/4xNomos8k_span_otf_medium_no_update_params.pth",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "out_height",
+            "out_width"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified via live WebGPU inference + tiled + GPU-Buffer parity + video export tests. SHA-256 verified.",
+      "conversion": {
+        "opset": 20,
+        "irVersion": 9,
+        "nodes": 76,
+        "ops": [
+          "Add",
+          "Clip",
+          "Concat",
+          "Conv",
+          "DepthToSpace",
+          "Mul",
+          "Sigmoid",
+          "Sub"
+        ],
+        "parity": {
+          "realistic": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0010393857955932617,
+              "mean_abs_err": 0.00015299179697573587,
+              "psnr_db": 74.299,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 4.112720489501953e-06,
+              "mean_abs_err": 1.91100639608995e-07,
+              "psnr_db": 131.149,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.0010384321212768555,
+              "mean_abs_err": 0.00015299417469183396,
+              "psnr_db": 74.299,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          },
+          "anime": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0023164749145507812,
+              "mean_abs_err": 0.0001832223276020765,
+              "psnr_db": 72.671,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 7.331371307373047e-06,
+              "mean_abs_err": 1.9608381762736826e-07,
+              "psnr_db": 130.236,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.0023193359375,
+              "mean_abs_err": 0.0001831753949090853,
+              "psnr_db": 72.673,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "4x-nomos8k-span-otf-strong",
+      "displayName": "4x-Nomos8k SPAN (Strong)",
+      "shortName": "Nomos8k Strong",
+      "description": "4\u00d7 realistic upscaler trained on Nomos8k with heavy degradations. Recovers detail from heavily compressed or noisy low-quality sources.",
+      "author": "Philip Hofmann (Phhofm)",
+      "architecture": "SPAN",
+      "category": "detail-recovery",
+      "tags": [
+        "realistic",
+        "low-quality",
+        "restoration",
+        "4x"
+      ],
+      "sourceUrl": "https://github.com/Phhofm/models",
+      "license": "CC-BY-4.0",
+      "attribution": "4xNomos8k_span_otf_strong by Philip Hofmann / Phhofm (CC-BY-4.0), distributed via TNTwise/real-video-enhancer-models.",
+      "tileCompatible": true,
+      "gpuTiledCompatible": true,
+      "spatialAlignment": 1,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "adapter": "sisr-tiled",
+      "scale": 4,
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/4x-nomos8k-span-otf-strong/4x-nomos8k-span-otf-strong_fp16.onnx",
+      "fp32FallbackPath": "upscale/4x-nomos8k-span-otf-strong/4x-nomos8k-span-otf-strong_fp32.onnx",
+      "bundled": false,
+      "downloadSizeBytes": 880821,
+      "fp32SizeBytes": 1733435,
+      "sha256": "c894c5aa4e093598484d5ee722d33cf4200d775a0f6d7e2396eb6c56d9089cca",
+      "fp32Sha256": "b3a198cebc6562ea37bef8a1070b3a44c9aac9f6912196d155cd1fce9f35d991",
+      "weightsUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/4xNomos8k_span_otf_strong_no_update_params.pth",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "out_height",
+            "out_width"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified via live WebGPU inference + tiled + GPU-Buffer parity + video export tests. SHA-256 verified.",
+      "conversion": {
+        "opset": 20,
+        "irVersion": 9,
+        "nodes": 76,
+        "ops": [
+          "Add",
+          "Clip",
+          "Concat",
+          "Conv",
+          "DepthToSpace",
+          "Mul",
+          "Sigmoid",
+          "Sub"
+        ],
+        "parity": {
+          "realistic": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0019012689590454102,
+              "mean_abs_err": 0.0001749581404055789,
+              "psnr_db": 72.918,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 7.68899917602539e-06,
+              "mean_abs_err": 2.985878113648255e-07,
+              "psnr_db": 127.085,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.001902163028717041,
+              "mean_abs_err": 0.00017495380005616568,
+              "psnr_db": 72.918,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          },
+          "anime": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.002525925636291504,
+              "mean_abs_err": 0.0001768993573326346,
+              "psnr_db": 72.916,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 6.9141387939453125e-06,
+              "mean_abs_err": 1.746837341443097e-07,
+              "psnr_db": 128.317,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.002528667449951172,
+              "mean_abs_err": 0.00017689447223290244,
+              "psnr_db": 72.916,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "2x-openproteus-compact",
+      "displayName": "2x-OpenProteus Compact",
+      "shortName": "OpenProteus",
+      "description": "Faithful 2\u00d7 live-action HD/FHD enhancer trained as an open alternative to Topaz Proteus. Avoids oversharpening on clean film/TV footage.",
+      "author": "Sirosky",
+      "architecture": "Compact (SRVGGNet)",
+      "category": "general",
+      "tags": [
+        "realistic",
+        "hd-input",
+        "live-action",
+        "2x"
+      ],
+      "sourceUrl": "https://github.com/Sirosky/Upscale-Hub/releases/tag/OpenProteus",
+      "license": "CC-BY-NC-4.0",
+      "attribution": "2x_OpenProteus_Compact_i2_70K by Sirosky (CC-BY-NC-4.0, non-commercial use only).",
+      "tileCompatible": true,
+      "gpuTiledCompatible": true,
+      "spatialAlignment": 1,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "adapter": "sisr-tiled",
+      "scale": 2,
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/2x-openproteus-compact/2x-openproteus-compact_fp16.onnx",
+      "fp32FallbackPath": "upscale/2x-openproteus-compact/2x-openproteus-compact_fp32.onnx",
+      "bundled": false,
+      "downloadSizeBytes": 1213886,
+      "fp32SizeBytes": 2415197,
+      "sha256": "9aff1bfb885057fb894a101480cca0b045cccace903b046bdbea101a33170d97",
+      "fp32Sha256": "9cd6e7d513628be3a02a822a2010a664e851221e735d6f85c9b825f832e0ba4e",
+      "weightsUrl": "https://github.com/Sirosky/Upscale-Hub/releases/download/OpenProteus/2x_OpenProteus_Compact_i2_70K_fp32.onnx",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified via live WebGPU inference + tiled + GPU-Buffer parity + video export tests. SHA-256 verified.",
+      "conversion": {
+        "opset": 17,
+        "irVersion": 8,
+        "nodes": 39,
+        "ops": [
+          "Add",
+          "Clip",
+          "Conv",
+          "DepthToSpace",
+          "PRelu",
+          "Resize"
+        ],
+        "parity": {
+          "realistic": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0007473230361938477,
+              "mean_abs_err": 9.591505927290338e-05,
+              "psnr_db": 77.883,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 0.0002378225326538086,
+              "mean_abs_err": 2.390575983646226e-05,
+              "psnr_db": 90.117,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.0007396936416625977,
+              "mean_abs_err": 9.929297354486592e-05,
+              "psnr_db": 77.632,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          },
+          "anime": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.00046002864837646484,
+              "mean_abs_err": 0.00011710432127642889,
+              "psnr_db": 76.377,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 0.003128349781036377,
+              "mean_abs_err": 5.477971233839677e-05,
+              "psnr_db": 80.884,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.00296097993850708,
+              "mean_abs_err": 0.00013686915156559584,
+              "psnr_db": 74.994,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "2x-animejanai-v2-compact",
+      "displayName": "2x-AnimeJaNai V2 Compact",
+      "shortName": "AnimeJaNai V2",
+      "description": "Fast 2\u00d7 anime upscaler tuned to correct inherent softness in 1080p anime while preserving original colors and line art.",
+      "author": "the-database",
+      "architecture": "Compact (SRVGGNet)",
+      "category": "anime",
+      "tags": [
+        "anime",
+        "real-time",
+        "2x"
+      ],
+      "sourceUrl": "https://github.com/the-database/mpv-upscale-2x_animejanai",
+      "license": "CC-BY-NC-SA-4.0",
+      "attribution": "2x_AnimeJaNai_V2_Compact_36k by the-database (CC-BY-NC-SA-4.0, non-commercial ShareAlike).",
+      "tileCompatible": true,
+      "gpuTiledCompatible": true,
+      "spatialAlignment": 1,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "adapter": "sisr-tiled",
+      "scale": 2,
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/2x-animejanai-v2-compact/2x-animejanai-v2-compact_fp16.onnx",
+      "fp32FallbackPath": "upscale/2x-animejanai-v2-compact/2x-animejanai-v2-compact_fp32.onnx",
+      "bundled": false,
+      "downloadSizeBytes": 1215985,
+      "fp32SizeBytes": 2417296,
+      "sha256": "3588f995215902f295626f0153ac0e2a9e71ead69af82613933a3f2e8b49a72c",
+      "fp32Sha256": "eb69452b48f946355473bafcdd41625558378fa9ece5335812422475c908519e",
+      "weightsUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/2x_AnimeJaNai_V2_Compact_36k.pth",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "out_height",
+            "out_width"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified via live WebGPU inference + tiled + GPU-Buffer parity + video export tests. SHA-256 verified.",
+      "conversion": {
+        "opset": 20,
+        "irVersion": 9,
+        "nodes": 40,
+        "ops": [
+          "Add",
+          "Clip",
+          "Conv",
+          "DepthToSpace",
+          "PRelu",
+          "Resize"
+        ],
+        "parity": {
+          "realistic": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0013751983642578125,
+              "mean_abs_err": 0.00013889703770542106,
+              "psnr_db": 74.759,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 2.682209014892578e-07,
+              "mean_abs_err": 2.7720048682381797e-08,
+              "psnr_db": 147.954,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.0013751387596130371,
+              "mean_abs_err": 0.00013889720800536187,
+              "psnr_db": 74.759,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          },
+          "anime": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0011788606643676758,
+              "mean_abs_err": 0.00014667285395830731,
+              "psnr_db": 74.407,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 5.960464477539062e-07,
+              "mean_abs_err": 2.8555533049257065e-08,
+              "psnr_db": 145.99,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.0011786818504333496,
+              "mean_abs_err": 0.00014666654362353407,
+              "psnr_db": 74.407,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "2x-animejanai-hd-v3-sharp1-compact",
+      "displayName": "2x-AnimeJaNai HD V3 Sharp1",
+      "shortName": "AnimeJaNai V3 Sharp",
+      "description": "Sharper 2\u00d7 HD anime Compact model (430k iterations) focused on crisp line reconstruction and clean flat regions.",
+      "author": "the-database",
+      "architecture": "Compact (SRVGGNet)",
+      "category": "anime",
+      "tags": [
+        "anime",
+        "sharp",
+        "hd-input",
+        "2x"
+      ],
+      "sourceUrl": "https://github.com/the-database/mpv-upscale-2x_animejanai",
+      "license": "CC-BY-NC-SA-4.0",
+      "attribution": "2x_AnimeJaNai_HD_V3_Sharp1_Compact_430k by the-database (CC-BY-NC-SA-4.0, non-commercial ShareAlike).",
+      "tileCompatible": true,
+      "gpuTiledCompatible": true,
+      "spatialAlignment": 1,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "adapter": "sisr-tiled",
+      "scale": 2,
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/2x-animejanai-hd-v3-sharp1-compact/2x-animejanai-hd-v3-sharp1-compact_fp16.onnx",
+      "fp32FallbackPath": "upscale/2x-animejanai-hd-v3-sharp1-compact/2x-animejanai-hd-v3-sharp1-compact_fp32.onnx",
+      "bundled": false,
+      "downloadSizeBytes": 1215985,
+      "fp32SizeBytes": 2417296,
+      "sha256": "f5c2088df127861b4a5d180a8707be77be7828bc4a3accd24daed63e157eb560",
+      "fp32Sha256": "8caef69bf56300b26abad3485a8abe73e4ccaf554cfddd2c7ed802b5b365b2b9",
+      "weightsUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/2x_AnimeJaNai_HD_V3_Sharp1_Compact_430k.pth",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "out_height",
+            "out_width"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified via live WebGPU inference + tiled + GPU-Buffer parity + video export tests. SHA-256 verified.",
+      "conversion": {
+        "opset": 20,
+        "irVersion": 9,
+        "nodes": 40,
+        "ops": [
+          "Add",
+          "Clip",
+          "Conv",
+          "DepthToSpace",
+          "PRelu",
+          "Resize"
+        ],
+        "parity": {
+          "realistic": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0010302364826202393,
+              "mean_abs_err": 0.00012215176285336934,
+              "psnr_db": 75.82,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 1.7881393432617188e-07,
+              "mean_abs_err": 1.5303213529715975e-08,
+              "psnr_db": 151.755,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.001030266284942627,
+              "mean_abs_err": 0.00012215176559216,
+              "psnr_db": 75.82,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          },
+          "anime": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0007138252258300781,
+              "mean_abs_err": 0.0001253847669223281,
+              "psnr_db": 75.861,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp32_vs_pytorch": {
+              "max_abs_err": 2.384185791015625e-07,
+              "mean_abs_err": 7.648788861539893e-09,
+              "psnr_db": 153.301,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            },
+            "fp16_vs_pytorch": {
+              "max_abs_err": 0.0007138252258300781,
+              "mean_abs_err": 0.0001253847761356989,
+              "psnr_db": 75.861,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": 0.0,
+              "out_max": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "2x-anisd-g6i1-span",
+      "displayName": "2x-AniSD (High Quality)",
+      "shortName": "AniSD HQ",
+      "description": "Faithful 2\u00d7 SD digital anime restoration model for higher-quality DVD/WEB sources (handles mild compression, blur, and ringing).",
+      "author": "Sirosky",
+      "architecture": "SPAN",
+      "category": "anime",
+      "tags": [
+        "anime",
+        "sd-restoration",
+        "high-quality",
+        "2x"
+      ],
+      "sourceUrl": "https://github.com/Sirosky/Upscale-Hub/releases/tag/AniSD",
+      "license": "CC-BY-NC-4.0",
+      "attribution": "2x_AniSD_G6i1_SPAN_215K by Sirosky (CC-BY-NC-4.0, non-commercial use only).",
+      "tileCompatible": true,
+      "gpuTiledCompatible": true,
+      "spatialAlignment": 1,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "adapter": "sisr-tiled",
+      "scale": 2,
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/2x-anisd-g6i1-span/2x-anisd-g6i1-span_fp16.onnx",
+      "fp32FallbackPath": "upscale/2x-anisd-g6i1-span/2x-anisd-g6i1-span_fp32.onnx",
+      "bundled": false,
+      "downloadSizeBytes": 845512,
+      "fp32SizeBytes": 1666940,
+      "sha256": "f4ab7efa39728a31edea4eb4c9ac9c5ff3e7c6812a90578505f1ac3943921542",
+      "fp32Sha256": "a04ba122ccfff60eb62d94c76c8cf3cd23c131ef42febc5fbbeb3f3fd409d505",
+      "weightsUrl": "https://github.com/Sirosky/Upscale-Hub/releases/download/AniSD/2x_AniSD_G6i1_SPAN_215K_fp32.onnx",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "width",
+            "height"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "width",
+            "height"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified via live WebGPU inference + tiled + GPU-Buffer parity + video export tests. SHA-256 verified.",
+      "conversion": {
+        "opset": 17,
+        "irVersion": 8,
+        "nodes": 72,
+        "ops": [
+          "Add",
+          "Concat",
+          "Conv",
+          "DepthToSpace",
+          "Mul",
+          "Sigmoid",
+          "Sub"
+        ],
+        "parity": {
+          "realistic": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0007587671279907227,
+              "mean_abs_err": 9.724516345007335e-05,
+              "psnr_db": 77.784,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.0572509765625,
+              "out_max": 1.2177734375
+            }
+          },
+          "anime": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0008830428123474121,
+              "mean_abs_err": 0.00012418039942000783,
+              "psnr_db": 76.037,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.2880859375,
+              "out_max": 1.171875
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "2x-anisd-ac-g6i2b-span",
+      "displayName": "2x-AniSD AC (Medium Quality)",
+      "shortName": "AniSD AC",
+      "description": "2\u00d7 SD digital anime restoration model for medium-quality sources with heavier compression artifacts, banding, and haloing.",
+      "author": "Sirosky",
+      "architecture": "SPAN",
+      "category": "detail-recovery",
+      "tags": [
+        "anime",
+        "sd-restoration",
+        "medium-quality",
+        "decompression",
+        "2x"
+      ],
+      "sourceUrl": "https://github.com/Sirosky/Upscale-Hub/releases/tag/AniSD",
+      "license": "CC-BY-NC-4.0",
+      "attribution": "2x_AniSD_AC_G6i2b_SPAN_190K by Sirosky (CC-BY-NC-4.0, non-commercial use only).",
+      "tileCompatible": true,
+      "gpuTiledCompatible": true,
+      "spatialAlignment": 1,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "adapter": "sisr-tiled",
+      "scale": 2,
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/2x-anisd-ac-g6i2b-span/2x-anisd-ac-g6i2b-span_fp16.onnx",
+      "fp32FallbackPath": "upscale/2x-anisd-ac-g6i2b-span/2x-anisd-ac-g6i2b-span_fp32.onnx",
+      "bundled": false,
+      "downloadSizeBytes": 845512,
+      "fp32SizeBytes": 1666940,
+      "sha256": "7ad7bf42906c8c014c29a75a2e20d6e69ad7bd78f5c4a41ecde8b13a067a6ce4",
+      "fp32Sha256": "d0f29c2e48c295a1a250199c6cad5b026f1e52b833050506330dc2bae6a34162",
+      "weightsUrl": "https://github.com/Sirosky/Upscale-Hub/releases/download/AniSD/2x_AniSD_AC_G6i2b_SPAN_190K_fp32.onnx",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "width",
+            "height"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "width",
+            "height"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified via live WebGPU inference + tiled + GPU-Buffer parity + video export tests. SHA-256 verified.",
+      "conversion": {
+        "opset": 17,
+        "irVersion": 8,
+        "nodes": 72,
+        "ops": [
+          "Add",
+          "Concat",
+          "Conv",
+          "DepthToSpace",
+          "Mul",
+          "Sigmoid",
+          "Sub"
+        ],
+        "parity": {
+          "realistic": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.0007560402154922485,
+              "mean_abs_err": 9.163384948844093e-05,
+              "psnr_db": 78.305,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.0618896484375,
+              "out_max": 1.1025390625
+            }
+          },
+          "anime": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.001079857349395752,
+              "mean_abs_err": 0.00014200312126414852,
+              "psnr_db": 74.581,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.1904296875,
+              "out_max": 1.05859375
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "2x-anisd-dc-span",
+      "displayName": "2x-AniSD DC (Low Quality)",
+      "shortName": "AniSD DC",
+      "description": "2\u00d7 SD anime restoration model targeting heavily degraded DVD/dotcrawl/chroma-artifact sources.",
+      "author": "Sirosky",
+      "architecture": "SPAN",
+      "category": "detail-recovery",
+      "tags": [
+        "anime",
+        "sd-restoration",
+        "low-quality",
+        "dotcrawl",
+        "2x"
+      ],
+      "sourceUrl": "https://github.com/Sirosky/Upscale-Hub/releases/tag/AniSD",
+      "license": "CC-BY-NC-4.0",
+      "attribution": "2x_AniSD_DC_SPAN_92500 by Sirosky (CC-BY-NC-4.0, non-commercial use only).",
+      "tileCompatible": true,
+      "gpuTiledCompatible": true,
+      "spatialAlignment": 1,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "adapter": "sisr-tiled",
+      "scale": 2,
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/2x-anisd-dc-span/2x-anisd-dc-span_fp16.onnx",
+      "fp32FallbackPath": "upscale/2x-anisd-dc-span/2x-anisd-dc-span_fp32.onnx",
+      "bundled": false,
+      "downloadSizeBytes": 845512,
+      "fp32SizeBytes": 1666940,
+      "sha256": "baf614688953dea774e6dd7bd806b130d8e3768fa851de15f87196ba0390af55",
+      "fp32Sha256": "0b5c893a8dc51ccbda95cfe49e89db6c3e3fa6569e64a55ffe643e63bd019665",
+      "weightsUrl": "https://github.com/Sirosky/Upscale-Hub/releases/download/AniSD/2x_AniSD_DC_SPAN_92500_fp32.onnx",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "width",
+            "height"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "dtype": "float16",
+          "dims": [
+            "batch_size",
+            3,
+            "width",
+            "height"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified via live WebGPU inference + tiled + GPU-Buffer parity + video export tests. SHA-256 verified.",
+      "conversion": {
+        "opset": 17,
+        "irVersion": 8,
+        "nodes": 72,
+        "ops": [
+          "Add",
+          "Concat",
+          "Conv",
+          "DepthToSpace",
+          "Mul",
+          "Sigmoid",
+          "Sub"
+        ],
+        "parity": {
+          "realistic": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.000606834888458252,
+              "mean_abs_err": 0.00011092840310311658,
+              "psnr_db": 77.115,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.0538330078125,
+              "out_max": 1.1015625
+            }
+          },
+          "anime": {
+            "fp16_vs_fp32": {
+              "max_abs_err": 0.001103222370147705,
+              "mean_abs_err": 0.00017515905006841118,
+              "psnr_db": 73.135,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.28271484375,
+              "out_max": 1.140625
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "4x-animesr-v2",
+      "displayName": "AnimeSR v2 (Recurrent VSR)",
+      "shortName": "AnimeSR v2",
+      "description": "Multi-frame recurrent 4\u00d7 anime Video Super-Resolution network propagating hidden latent state across consecutive frames.",
+      "author": "Tencent ARC Lab",
+      "architecture": "AnimeSR (MSRSW)",
+      "category": "anime",
+      "tags": [
+        "anime",
+        "vsr",
+        "recurrent",
+        "4x"
+      ],
+      "sourceUrl": "https://github.com/TencentARC/AnimeSR",
+      "license": "Apache-2.0",
+      "attribution": "AnimeSR v2 by Tencent ARC Lab (Apache-2.0), weights via TNTwise/real-video-enhancer-models.",
+      "tileCompatible": true,
+      "gpuTiledCompatible": false,
+      "spatialAlignment": 4,
+      "minTileSize": 64,
+      "recommendedTileSize": 256,
+      "recommendedOverlap": 16,
+      "adapter": "animesr-recurrent",
+      "scale": 4,
+      "format": "onnx",
+      "precision": "float16",
+      "relativePath": "upscale/4x-animesr-v2/4x-animesr-v2_fp16.onnx",
+      "fp32FallbackPath": "upscale/4x-animesr-v2/4x-animesr-v2_fp32.onnx",
+      "bundled": false,
+      "downloadSizeBytes": 3022177,
+      "fp32SizeBytes": 6012929,
+      "sha256": "75f56bda7a0cbb7c413c3c05a1f6b0b9dd8aba801a2dde1beb703afacb083cc0",
+      "fp32Sha256": "1aac7c2d281f06e052fe8f44fdb6cd72d53a7aedf307291d8634c9f37b051da1",
+      "weightsUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/AnimeSR_v2.pth",
+      "backend": "webgpu",
+      "requiresShaderF16": true,
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "inputs": [
+        {
+          "name": "x",
+          "dtype": "float16",
+          "dims": [
+            1,
+            9,
+            "height",
+            "width"
+          ]
+        },
+        {
+          "name": "fb",
+          "dtype": "float16",
+          "dims": [
+            1,
+            3,
+            "out_height",
+            "out_width"
+          ]
+        },
+        {
+          "name": "state",
+          "dtype": "float16",
+          "dims": [
+            1,
+            64,
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "out_img",
+          "dtype": "float16",
+          "dims": [
+            "Addout_img_dim_0",
+            3,
+            "out_height",
+            "out_width"
+          ]
+        },
+        {
+          "name": "out_state",
+          "dtype": "float16",
+          "dims": [
+            1,
+            64,
+            "height",
+            "width"
+          ]
+        }
+      ],
+      "compatibilityStatus": "verified",
+      "compatibilityNotes": "Verified via live WebGPU inference + tiled + GPU-Buffer parity + video export tests. SHA-256 verified.",
+      "conversion": {
+        "opset": 20,
+        "irVersion": 9,
+        "nodes": 93,
+        "ops": [
+          "Add",
+          "Concat",
+          "Conv",
+          "Div",
+          "Gather",
+          "LeakyRelu",
+          "Mul",
+          "Relu",
+          "Reshape",
+          "Resize",
+          "Shape",
+          "Slice",
+          "Transpose",
+          "Unsqueeze"
+        ],
+        "parity": [
+          {
+            "step": 0,
+            "fp32_vs_pytorch_img": {
+              "max_abs_err": 4.76837158203125e-07,
+              "mean_abs_err": 2.5909344003594015e-08,
+              "psnr_db": 147.118,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.3426886796951294,
+              "out_max": 1.213972806930542
+            },
+            "fp16_vs_fp32_img": {
+              "max_abs_err": 0.0006085634231567383,
+              "mean_abs_err": 0.00011107029972379223,
+              "psnr_db": 76.687,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.342529296875,
+              "out_max": 1.2138671875
+            },
+            "fp16_vs_pytorch_img": {
+              "max_abs_err": 0.0006084442138671875,
+              "mean_abs_err": 0.00011106661807029165,
+              "psnr_db": 76.687,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.342529296875,
+              "out_max": 1.2138671875
+            },
+            "fp16_state_nan": 0,
+            "fp16_state_inf": 0,
+            "fp16_state_max": 1.90625
+          },
+          {
+            "step": 1,
+            "fp32_vs_pytorch_img": {
+              "max_abs_err": 5.066394805908203e-07,
+              "mean_abs_err": 3.7281793652255146e-08,
+              "psnr_db": 145.253,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.3340613842010498,
+              "out_max": 1.2300913333892822
+            },
+            "fp16_vs_fp32_img": {
+              "max_abs_err": 0.0005669593811035156,
+              "mean_abs_err": 0.0001075550017238432,
+              "psnr_db": 76.911,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.334228515625,
+              "out_max": 1.23046875
+            },
+            "fp16_vs_pytorch_img": {
+              "max_abs_err": 0.0005668401718139648,
+              "mean_abs_err": 0.00010755150296877976,
+              "psnr_db": 76.911,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.334228515625,
+              "out_max": 1.23046875
+            },
+            "fp16_state_nan": 0,
+            "fp16_state_inf": 0,
+            "fp16_state_max": 2.1328125
+          },
+          {
+            "step": 2,
+            "fp32_vs_pytorch_img": {
+              "max_abs_err": 4.172325134277344e-07,
+              "mean_abs_err": 4.045110320779107e-08,
+              "psnr_db": 144.677,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.33334970474243164,
+              "out_max": 1.2143187522888184
+            },
+            "fp16_vs_fp32_img": {
+              "max_abs_err": 0.0005843639373779297,
+              "mean_abs_err": 0.00010703596586836284,
+              "psnr_db": 76.939,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.33349609375,
+              "out_max": 1.21484375
+            },
+            "fp16_vs_pytorch_img": {
+              "max_abs_err": 0.0005845427513122559,
+              "mean_abs_err": 0.00010703348939008113,
+              "psnr_db": 76.939,
+              "nan_count": 0,
+              "inf_count": 0,
+              "out_min": -0.33349609375,
+              "out_max": 1.21484375
+            },
+            "fp16_state_nan": 0,
+            "fp16_state_inf": 0,
+            "fp16_state_max": 2.181640625
+          }
+        ]
+      }
+    },
+    {
+      "id": "2x-modernspanimation-v3",
+      "displayName": "ModernSpanimationV3",
+      "shortName": "Spanimation V3",
+      "description": "Animation 2\u00d7 upscaler using the SPANPlus architecture with DySample dynamic upsampling.",
+      "author": "TNTwise",
+      "architecture": "SPANPlus (DySample)",
+      "scale": 2,
+      "category": "animation",
+      "tags": [
+        "animation",
+        "spanplus",
+        "unported"
+      ],
+      "format": "pth",
+      "precision": "float32",
+      "relativePath": null,
+      "bundled": false,
+      "downloadSizeBytes": 8942966,
+      "sha256": null,
+      "sourceUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/tag/models",
+      "weightsUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/2x_ModernSpanimationV3.pth",
+      "license": "MIT",
+      "attribution": "2x_ModernSpanimationV3 by TNTwise (REAL-Video-Enhancer).",
+      "backend": "pytorch",
+      "requiresShaderF16": false,
+      "adapter": "unsupported",
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "spatialAlignment": 1,
+      "tileCompatible": false,
+      "gpuTiledCompatible": false,
+      "inputs": [],
+      "outputs": [],
+      "compatibilityStatus": "unsupported",
+      "compatibilityNotes": "Not yet ported: SPANPlus relies on DySample (grid_sample / dynamic offsets) which requires custom WebGPU GridSample validation before enabling."
+    },
+    {
+      "id": "4x-realesrgan-x4plus",
+      "displayName": "Real-ESRGAN x4plus",
+      "shortName": "RealESRGAN x4+",
+      "description": "Heavy RRDB-based 4\u00d7 general upscaling model shipped in REAL-Video-Enhancer as an NCNN Vulkan package only.",
+      "author": "Xintao Wang (xinntao)",
+      "architecture": "RRDB (ESRGAN)",
+      "scale": 4,
+      "category": "general",
+      "tags": [
+        "general",
+        "ncnn-only",
+        "heavy"
+      ],
+      "format": "ncnn",
+      "precision": "float16",
+      "relativePath": null,
+      "bundled": false,
+      "downloadSizeBytes": 30939090,
+      "sha256": null,
+      "sourceUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/tag/models",
+      "weightsUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/realesrgan-x4plus.tar.gz",
+      "license": "BSD-3-Clause",
+      "attribution": "Real-ESRGAN by xinntao (BSD-3-Clause). NCNN archive distributed by TNTwise/real-video-enhancer-models.",
+      "backend": "ncnn",
+      "requiresShaderF16": false,
+      "adapter": "unsupported",
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "spatialAlignment": 1,
+      "tileCompatible": false,
+      "gpuTiledCompatible": false,
+      "inputs": [],
+      "outputs": [],
+      "compatibilityStatus": "unsupported",
+      "compatibilityNotes": "REAL-Video-Enhancer only distributes NCNN (.param/.bin) weights for this model; PyTorch/ONNX conversion is not included."
+    },
+    {
+      "id": "2x-realesr-animevideov3",
+      "displayName": "Real-ESRGAN AnimeVideo v3",
+      "shortName": "AnimeVideo v3",
+      "description": "Lightweight Compact anime video upscaler distributed in REAL-Video-Enhancer releases as NCNN archives only (2\u00d7/3\u00d7/4\u00d7).",
+      "author": "Xintao Wang (xinntao)",
+      "architecture": "Compact (SRVGGNet)",
+      "scale": 2,
+      "category": "anime",
+      "tags": [
+        "anime",
+        "ncnn-only"
+      ],
+      "format": "ncnn",
+      "precision": "float16",
+      "relativePath": null,
+      "bundled": false,
+      "downloadSizeBytes": 1167190,
+      "sha256": null,
+      "sourceUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/tag/models",
+      "weightsUrl": "https://github.com/TNTwise/real-video-enhancer-models/releases/download/models/realesr-animevideov3-x2.tar.gz",
+      "license": "BSD-3-Clause",
+      "attribution": "Real-ESRGAN AnimeVideo v3 by xinntao (BSD-3-Clause). NCNN archive distributed by TNTwise/real-video-enhancer-models.",
+      "backend": "ncnn",
+      "requiresShaderF16": false,
+      "adapter": "unsupported",
+      "layout": "NCHW",
+      "inputRange": [
+        0,
+        1
+      ],
+      "spatialAlignment": 1,
+      "tileCompatible": false,
+      "gpuTiledCompatible": false,
+      "inputs": [],
+      "outputs": [],
+      "compatibilityStatus": "unsupported",
+      "compatibilityNotes": "REAL-Video-Enhancer only distributes NCNN (.param/.bin) weights for this model; requires official PyTorch weights to export clean ONNX."
+    }
+  ]
+}

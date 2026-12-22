@@ -2,6 +2,9 @@ import './styles.css';
 import { createUpscaleEngine } from './engine.js';
 import { createTiledUpscaler } from './tiled-upscaler.js';
 import { createGpuTiledPipeline } from './gpu-tiled-pipeline.js';
+import { createAnimeSRAdapter } from './animesr-adapter.js';
+import { createModelStore } from './model-store.js';
+import { getDefaultModel } from './model-registry.js';
 import { initVideoUpscaler } from './video-ui.js';
 
 const el = {
@@ -103,9 +106,11 @@ function setLogVisible(visible) {
   el.btnToggleLog.setAttribute('aria-expanded', String(visible));
 }
 
-const engine = createUpscaleEngine({ onLog: log });
+const engine = createUpscaleEngine({ onLog: log, maxCachedSessions: 2 });
 const tiledUpscaler = createTiledUpscaler(engine);
 const gpuPipeline = createGpuTiledPipeline(engine);
+const animeAdapter = createAnimeSRAdapter(engine, { onLog: log });
+const modelStore = createModelStore({ onLog: log });
 
 function syncHeaderStatus(s) {
   if (!s.webgpuSupported) {
@@ -124,7 +129,9 @@ function syncHeaderStatus(s) {
   if (s.sessionLoading) {
     setStatusChip(el.statusModel, 'Model: Loading…', 'pending');
   } else if (s.session) {
-    setStatusChip(el.statusModel, 'Model: Loaded', 'ok');
+    const label = s.activeModel?.shortName || s.activeModel?.displayName || 'Loaded';
+    const scaleTag = s.activeModel?.scale ? `${s.activeModel.scale}×` : '';
+    setStatusChip(el.statusModel, `Model: ${label}${scaleTag ? ` (${scaleTag})` : ''}`, 'ok');
   } else {
     setStatusChip(el.statusModel, 'Model: Not loaded', 'idle');
   }
@@ -160,6 +167,8 @@ initVideoUpscaler({
   engine,
   tiledUpscaler,
   gpuPipeline,
+  animeAdapter,
+  modelStore,
   onLog: log,
   onShowError: showError,
   onClearError: clearError,
@@ -168,17 +177,19 @@ initVideoUpscaler({
   onModelStatusChip: (text, tone) => setStatusChip(el.statusModel, text, tone),
 });
 
-log('VideoUpscaler initialized (WebCodecs + Mediabunny + WebGPU FP16 2×).');
+log('VideoUpscaler initialized (WebCodecs + Mediabunny + multi-model WebGPU).');
 
 (async () => {
+  await modelStore.init();
   const s = await engine.probeWebGPU();
   syncHeaderStatus(s);
+  const defModel = getDefaultModel();
   if (s.probeError) {
     showError(s.probeError.title, s.probeError.message, s.probeError.err);
   } else if (!s.hasShaderF16) {
     showWarning(
       'FP16 (shader-f16) Unsupported on Adapter',
-      `Your WebGPU adapter (${s.adapterInfoText}) does not advertise the "shader-f16" feature. Because 2x_ModernSpanimationV2.onnx is pure FLOAT16, WebGPU execution may fail. No CPU/WASM fallback will be used.`
+      `Your WebGPU adapter (${s.adapterInfoText}) does not advertise the "shader-f16" feature. Because ${defModel?.displayName || 'the FP16 models'} use FLOAT16, WebGPU execution may fail. No CPU/WASM fallback will be used.`
     );
   } else {
     hideWarning();
